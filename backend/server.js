@@ -11,6 +11,7 @@ const cookieParser = require('cookie-parser');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
+const { authenticateToken, requireAdmin, guard } = require('./middleware/auth');
 
 // Import routes
 const authRoutes = require('./routes/auth');
@@ -49,30 +50,47 @@ app.set('trust proxy', 1);
 
 // Security middleware
 app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      imgSrc: ["'self'", "data:", "http://localhost:5001"],
+      imgSrc: ["'self'", 'data:', 'https:'],
       scriptSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
-      connectSrc: ["'self'", "http://localhost:5001"],
+      connectSrc: ["'self'", 'https://api.stripe.com'],
+      frameAncestors: ["'none'"],
     },
   },
 }));
 
-// Rate limiting (temporarily disabled for testing)
-// const limiter = rateLimit({
-//   windowMs: 15 * 60 * 1000, // 15 minutes
-//   max: 100, // limit each IP to 100 requests per windowMs
-//   message: 'Too many requests from this IP, please try again later.'
-// });
-// app.use(limiter);
+// Rate limiting
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many requests, please try again later.' }
+});
+const strictLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many attempts, please try again later.' }
+});
+app.use('/api', apiLimiter);
+app.use('/api/auth/login', strictLimiter);
+app.use('/api/auth/init-admin', strictLimiter);
+app.use('/api/auth/change-password', strictLimiter);
+app.use('/api/contact/submit', strictLimiter);
+app.use('/api/upload', strictLimiter);
 
 // CORS configuration
 const allowedOrigins = [
   process.env.FRONTEND_URL || 'http://localhost:3000',
   'https://autobath.co',
   'https://www.autobath.co',
+  'https://autobath-frontend-arbl.onrender.com',
   'http://localhost:3000'
 ];
 
@@ -90,9 +108,12 @@ app.use(cors({
   credentials: true
 }));
 
+// Stripe needs the raw body to verify its signature, so it must be parsed before JSON
+app.use('/api/payments/webhook/stripe', express.raw({ type: 'application/json' }));
+
 // Body parsing middleware
-app.use(bodyParser.json({ limit: '10mb' }));
-app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
+app.use(bodyParser.json({ limit: '1mb' }));
+app.use(bodyParser.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 
 // Static serving for uploaded files with CORS
@@ -115,17 +136,25 @@ app.use('/img', (req, res, next) => {
 }, express.static(imgDir));
 
 // Simple local upload handling (single image)
+const ALLOWED_IMAGES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     cb(null, uploadsDir);
   },
   filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const ext = path.extname(file.originalname) || '.jpg';
-    cb(null, uniqueSuffix + ext);
+    // Extension comes from the checked MIME type, never from the user's file name
+    const uniqueSuffix = Date.now() + '-' + require('crypto').randomBytes(8).toString('hex');
+    cb(null, uniqueSuffix + ALLOWED_IMAGES[file.mimetype]);
   }
 });
-const upload = multer({ storage });
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    if (ALLOWED_IMAGES[file.mimetype]) return cb(null, true);
+    const e = new Error('Only JPG, PNG, WEBP or GIF images are allowed'); e.status = 400; cb(e);
+  }
+});
 
 app.post('/api/upload', upload.single('image'), (req, res) => {
   if (!req.file) {
@@ -138,16 +167,25 @@ app.post('/api/upload', upload.single('image'), (req, res) => {
 
 // Routes
 app.use('/api/auth', authRoutes);
-app.use('/api/contact', contactRoutes);
+app.use('/api/contact', guard([['POST', /^\/submit$/]]), contactRoutes);
 app.use('/api/products', productRoutes);
-app.use('/api/orders', orderRoutes);
-app.use('/api/bookings', bookingRoutes);
-app.use('/api/services', serviceRoutes);
-app.use('/api/service-packages', servicePackageRoutes);
-app.use('/api/customers', customerRoutes);
-app.use('/api/reviews', reviewRoutes);
-app.use('/api/product-bundles', productBundleRoutes);
-app.use('/api/payments', paymentRoutes);
+app.use('/api/orders', guard([['POST', /^\/$/]]), orderRoutes);
+app.use('/api/bookings', guard([
+  ['GET', /^\/customer\/[^/]+$/],
+  ['GET', /^\/availability$/],
+  ['GET', /^\/quick\/[^/]+$/],
+  ['POST', /^\/$/],
+  ['POST', /^\/quick$/]
+]), bookingRoutes);
+app.use('/api/services', guard([['GET', /.*/], ['POST', /^\/calculate-price$/]]), serviceRoutes);
+app.use('/api/service-packages', guard([['GET', /.*/], ['POST', /^\/[^/]+\/calculate-price$/]]), servicePackageRoutes);
+app.use('/api/customers', guard([]), customerRoutes);
+app.use('/api/reviews', guard([['GET', /^\/service\/[^/]+$/], ['POST', /^\/$/]]), reviewRoutes);
+app.use('/api/product-bundles', guard([['GET', /.*/]]), productBundleRoutes);
+app.use('/api/payments', guard([
+  ['GET', /^\/methods$/],
+  ['POST', /^\/(create-intent|confirm|validate|tng\/create|tng\/verify|bank-transfer\/create|billplz\/callback|webhook\/stripe)$/]
+]), paymentRoutes);
 // app.use('/api/migrate', migrateRoutes); // Removed - route doesn't exist
 
 // Health check endpoint
@@ -169,7 +207,7 @@ app.get('/health', (req, res) => {
 });
 
 // Email verification endpoint (available in all environments)
-app.get('/api/_email/verify', async (req, res) => {
+app.get('/api/_email/verify', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const result = await verifyEmailTransport();
     res.json({ 
@@ -188,7 +226,7 @@ app.get('/api/_email/verify', async (req, res) => {
 });
 
 // Email test endpoint
-app.post('/api/_email/test', async (req, res) => {
+app.post('/api/_email/test', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const { sendEmail } = require('./services/emailService');
     
@@ -214,7 +252,7 @@ app.post('/api/_email/test', async (req, res) => {
 });
 
 // Admin endpoint to fix live website (complete sync with localhost data)
-app.post('/api/admin/fix-live-website', (req, res) => {
+app.post('/api/admin/fix-live-website', authenticateToken, requireAdmin, (req, res) => {
   console.log('🔧 Admin requested complete live website sync...');
   
   exec('node database/sync-live-with-localhost-complete.js', { cwd: __dirname }, (error, stdout, stderr) => {
@@ -258,7 +296,12 @@ if (process.env.NODE_ENV === 'production') {
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  console.error(err.stack);
+  // Client mistakes (bad JSON, rejected upload, oversized body) are 4xx, not server errors
+  const status = err instanceof multer.MulterError ? 400 : (err.status || err.statusCode || 500);
+  if (status >= 500) console.error(err.stack);
+  if (status < 500) {
+    return res.status(status).json({ success: false, error: 'Bad request', message: status === 413 ? 'Request too large' : err.message });
+  }
   res.status(500).json({ 
     error: 'Something went wrong!',
     message: process.env.NODE_ENV === 'development' ? err.message : 'Internal server error'
@@ -279,14 +322,13 @@ console.log('📋 Environment variables check:');
 console.log('- NODE_ENV:', process.env.NODE_ENV || 'not set');
 console.log('- PORT:', process.env.PORT || 'not set');
 console.log('- FRONTEND_URL:', process.env.FRONTEND_URL || 'not set');
-console.log('- EMAIL_USER:', process.env.EMAIL_USER || 'not set');
+console.log('- EMAIL_USER set:', !!process.env.EMAIL_USER);
 
 initDatabase()
   .then(() => {
     console.log('✅ Database initialized successfully');
     app.listen(PORT, async () => {
       console.log(`🚗 AUTOBATH Backend running on port ${PORT}`);
-      console.log(`📧 Email service configured for: autobath36@gmail.com`);
       console.log(`🌐 Environment: ${process.env.NODE_ENV || 'development'}`);
       console.log(`🔗 Frontend URL: ${process.env.FRONTEND_URL || 'not set'}`);
       // Attempt to verify email transport at startup in non-prod
