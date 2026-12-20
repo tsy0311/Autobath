@@ -26,6 +26,10 @@ Columns are: product id, field, original value, proposed value, rationale and
 uncertainty. Source for every row: `master-products.json`, 2026-12-20.
 
 ### Titles (spelling and search words)
+
+**Status: applied 2026-12-20** through Seller Centre Mass Update (Basic Info).
+All 11 rows succeeded and the new titles show in My Products.
+
 Every title keeps the brand, size and disclosure.
 
 | Product id | Original | Proposed | Rationale | Uncertainty |
@@ -43,6 +47,11 @@ Every title keeps the brand, size and disclosure.
 | 51000571656 | AJIGE Cup Measurement PC 20/40ml 透明量杯 | AJIGE 20/40ml Measuring Cup 透明量杯 \| Car Detailing Chemical Dilution | Adds the use case. The description says BENZHi, the title says AJIGE. | Medium: confirm the brand |
 
 ### Variant names
+
+**Status: not applied yet.** Shopee Mass Update reports success but ignores
+variant names, so each rename needs the listing edit page (My Products → Edit →
+Sales Information → Variations). Stock and prices did not change.
+
 
 | Product id | Original | Proposed | Rationale |
 |---|---|---|---|
