@@ -2,6 +2,12 @@ services:
   - type: web
     name: autobath-api
     env: node
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: autobath-data
+      mountPath: /var/data
+      sizeGB: 1
     rootDir: backend
     buildCommand: npm install
     startCommand: npm start
@@ -11,7 +17,11 @@ services:
       - key: PORT
         value: 10000
       - key: FRONTEND_URL
-        value: https://autobath.co
+        value: https://autobath-website.onrender.com
+      - key: DB_PATH
+        value: /var/data/database.sqlite
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
       - key: JWT_SECRET
         generateValue: true
       - key: EMAIL_HOST
@@ -59,6 +69,6 @@ services:
         destination: /index.html
     envVars:
       - key: REACT_APP_API_URL
-        value: https://api.autobath.co
+        value: https://autobath-api.onrender.com
       - key: REACT_APP_STRIPE_PUBLISHABLE_KEY
         sync: false
