@@ -48,9 +48,8 @@ Every title keeps the brand, size and disclosure.
 
 ### Variant names
 
-**Status: not applied yet.** Shopee Mass Update reports success but ignores
-variant names, so each rename needs the listing edit page (My Products → Edit →
-Sales Information → Variations). Stock and prices did not change.
+**Status: dropped 2026-12-21.** The owner chose to keep the current variant
+names. The table below is kept for reference only; do not apply it.
 
 
 | Product id | Original | Proposed | Rationale |

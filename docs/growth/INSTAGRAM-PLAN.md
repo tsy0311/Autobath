@@ -113,6 +113,9 @@ screenshots only. Do not write or invent any.
 
 ## 3. Two-week content calendar (posts 7:30pm MYT)
 
+Week 1 is ready to film: scripts in Mandarin and Bahasa, shot lists, captions,
+stories and the rendered carousel are in `instagram/week-01/`.
+
 All picks are in stock (Shopee seller stock, 2026-12-20). Hooks were scored with
 `ig-reel/hookscore.py`. **Do not post anything for items with 0–2 units until
 you restock them.**
@@ -120,7 +123,7 @@ you restock them.**
 | Day | Format | Type | Product (Shopee id) | Hook (score) |
 |---|---|---|---|---|
 | Tue W1 | Reel 25s | Teach | Unicorn brush set 3pcs `48218827544` (129 in stock, 21 sold, 5.0★) | "Sponge on rims? Wrong way. Right way: three brushes." (61) |
-| Thu W1 | Reel 20s | Proof | Double-sided plush towel `29796004586` (128 in stock, 12 sold, 5.0★) | "You don't need 5 towels to dry your car. One double-sided towel, one pass." (75). Film a real full dry to back the hook up. |
+| Thu W1 | Reel 20s | Proof | Double-sided plush towel `29796004586` (128 in stock, 12 sold, 5.0★) | "Five towels? That's why you get water marks." (83, replaces the earlier 75 hook). Film a real full dry to back the hook up. |
 | Sat W1 | Carousel 6 slides | Teach | Brush guide: Unicorn rim `55800571844`, nylon tip `56717301155`, horse hair `49000596673`, wheelie `50418817176` | Cover: "Which brush for which part of your car" |
 | Tue W2 | Reel 20s | Proof | Unicorn rim brush `55800571844` (56 in stock, 44 sold, 8 ratings 5.0★) | "44 sold, 8 reviews, all 5 stars. This is the wheel brush I'd keep." (51) |
 | Thu W2 | Reel 25s | Teach | AUTOBATH GSF foam shampoo `51517899073` (own brand, 15 in stock) | Film a real dwell test first, then: "I timed our foam shampoo on a black car. Here's the number." |
@@ -220,6 +223,7 @@ What car are you washing this weekend?
 | TOWEL | `/29796004586` |
 | FOAM | `/51517899073` |
 | SCREEN | `/40576004579` |
+| BRUSH | `/55800571844`, `/50418817176`, `/56717301155`, `/49000596673` |
 
 ### Engagement round (20 min/day, before posting)
 
