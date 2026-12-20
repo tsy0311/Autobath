@@ -140,18 +140,6 @@ const Login = () => {
               </button>
             </div>
           </form>
-          {/* Help Text
-          <div className="mt-6 text-center">
-            <p className="text-sm text-gray-600">
-              Default credentials for testing:
-            </p>
-            <p className="text-xs text-gray-500 mt-1">
-              Username: <strong>admin</strong> | Password: <strong>admin123</strong>
-            </p>
-            <p className="text-xs text-red-600 mt-2">
-              ⚠️ Change default password after first login!
-            </p>
-          </div> */}
         </div>
 
         {/* Back to Home */}

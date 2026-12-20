@@ -194,7 +194,18 @@ router.post('/change-password', authenticateToken, async (req, res) => {
 router.post('/init-admin', async (req, res) => {
   try {
     const { username, password, email } = req.body;
-    
+
+    // Locked down: setup needs a secret token from the server environment
+    const setupToken = process.env.ADMIN_SETUP_TOKEN || '';
+    const given = Buffer.from(String(req.get('x-setup-token') || ''));
+    const expected = Buffer.from(setupToken);
+    if (!setupToken || given.length !== expected.length || !require('crypto').timingSafeEqual(given, expected)) {
+      return res.status(403).json({ success: false, message: 'Forbidden' });
+    }
+    if (!password || String(password).length < 12) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 12 characters' });
+    }
+
     // Check if admin already exists
     db.get('SELECT * FROM admin_users WHERE username = ?', [username || 'admin'], (err, existingAdmin) => {
       if (err) {
@@ -219,7 +230,7 @@ router.post('/init-admin', async (req, res) => {
       // Create admin user
       const adminUsername = username || 'admin';
       const adminEmail = email || 'admin@autobath.com';
-      const adminPassword = password || 'admin123';
+      const adminPassword = String(password);
       
       bcrypt.hash(adminPassword, 10, (err, hashedPassword) => {
         if (err) {
