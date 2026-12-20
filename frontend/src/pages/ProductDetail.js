@@ -148,7 +148,7 @@ const ProductDetail = () => {
                         : 'border-gray-200 hover:border-gray-300'
                     }`}
                   >
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={getImageUrl(image.image_url)}
                       alt={image.alt_text || product.name}
                       className="w-full h-full object-cover"

@@ -237,7 +237,7 @@ const Products = () => {
                     if (imageUrl) {
                       return (
                         <>
-                          <img 
+                          <img loading="lazy" decoding="async" 
                             src={imageUrl} 
                             alt={product.name}
                             className="w-full h-full object-cover"

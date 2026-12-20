@@ -311,7 +311,7 @@ const Home = () => {
               className="group block bg-white rounded-2xl overflow-hidden shadow-lg border-2 border-secondary/10 transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl hover:border-secondary"
             >
               <div className="relative w-full h-64 bg-gray-100 overflow-hidden">
-                <img
+                <img loading="lazy" decoding="async"
                   src={require('../img/g63.jpg')}
                   alt="AUTOBATH car detailing reel"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -329,7 +329,7 @@ const Home = () => {
               className="group block bg-white rounded-2xl overflow-hidden shadow-lg border-2 border-secondary/10 transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl hover:border-secondary"
             >
               <div className="relative w-full h-64 bg-gray-100 overflow-hidden">
-                <img
+                <img loading="lazy" decoding="async"
                   src={require('../img/mers.jpeg')}
                   alt="AUTOBATH premium detailing reel"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -347,7 +347,7 @@ const Home = () => {
               className="group block bg-white rounded-2xl overflow-hidden shadow-lg border-2 border-secondary/10 transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl hover:border-secondary"
             >
               <div className="relative w-full h-64 bg-gray-100 overflow-hidden">
-                <img
+                <img loading="lazy" decoding="async"
                   src={require('../img/shop.jpg')}
                   alt="AUTOBATH ceramic coating reel"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -376,7 +376,7 @@ const Home = () => {
           {/* Horizontal Bar - 224px height matching logo */}
           <div className="h-56 w-full mb-16 flex items-center justify-center" style={{ backgroundColor: '#222222' }}>
             {/* Logo centered in the bar */}
-            <img 
+            <img loading="lazy" decoding="async" 
               src={require('../img/autobathCafe.PNG')} 
               alt="AUTOBATH Cafe Logo" 
               className="h-56 w-auto"
