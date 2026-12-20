@@ -23,7 +23,7 @@ const Login = () => {
     e.preventDefault();
 
     if (!username || !password) {
-      toast.error('Please enter both username and password');
+      toast.error('Please enter both email and password');
       return;
     }
 
@@ -72,7 +72,7 @@ const Login = () => {
             {/* Username Field */}
             <div>
               <label htmlFor="username" className="block text-sm font-semibold text-gray-700 mb-2">
-                Username
+                Email
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -81,13 +81,13 @@ const Login = () => {
                 <input
                   id="username"
                   name="username"
-                  type="text"
-                  autoComplete="username"
+                  type="email"
+                  autoComplete="email"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent"
-                  placeholder="Enter your username"
+                  placeholder="Enter your email"
                 />
               </div>
             </div>

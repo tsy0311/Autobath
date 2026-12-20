@@ -94,7 +94,6 @@ const Booking = () => {
       try {
         setLoading(true);
         console.log('Loading services and packages...');
-        console.log('API base URL:', api.defaults.baseURL);
         
         // Load both services and packages
         const [servicesRes, packagesRes] = await Promise.all([

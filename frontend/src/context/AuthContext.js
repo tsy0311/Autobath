@@ -47,8 +47,6 @@ export const AuthProvider = ({ children }) => {
       if (response.data.success) {
         setUser(response.data.user);
         setIsAuthenticated(true);
-        // Store token in localStorage as backup
-        localStorage.setItem('authToken', response.data.token);
         return { success: true };
       }
       return { success: false, message: response.data.message };
@@ -66,7 +64,6 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setUser(null);
       setIsAuthenticated(false);
-      localStorage.removeItem('authToken');
     }
   };
 
