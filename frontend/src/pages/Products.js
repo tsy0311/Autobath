@@ -1,103 +1,99 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FaShoppingCart, FaPumpSoap, FaTags, FaEye, FaTimes } from 'react-icons/fa';
+import { FaShoppingCart, FaPumpSoap, FaTags, FaEye, FaTimes, FaStar, FaInstagram } from 'react-icons/fa';
+import { SiShopee } from 'react-icons/si';
 import { useCart } from '../context/CartContext';
 import { toast } from 'react-toastify';
 import api from '../services/api';
 import VariantSelectionModal from '../components/VariantSelectionModal';
 import { getImageUrl } from '../utils/imageUtils';
+import { PRODUCT_CATEGORIES, SHOPEE_SHOP_URL, INSTAGRAM_URL, INSTAGRAM_HANDLE, stockLabel } from '../constants/shop';
+
+const ProductIcon = FaPumpSoap;
+
+const primaryImage = (product) => {
+  if (product.images && product.images.length > 0) {
+    const jpg = product.images.find((img) => img.image_url && img.image_url.toLowerCase().endsWith('.jpg'));
+    return getImageUrl((jpg || product.images[0]).image_url);
+  }
+  return product.image_url ? getImageUrl(product.image_url) : null;
+};
+
+const priceText = (product) => {
+  const base = Number(product.price);
+  const adjustments = (product.colors || []).map((c) => Number(c.price_adjustment) || 0);
+  const max = adjustments.length ? base + Math.max(...adjustments) : base;
+  const min = adjustments.length ? base + Math.min(0, ...adjustments) : base;
+  return min === max ? `RM ${min.toFixed(2)}` : `RM ${min.toFixed(2)} – ${max.toFixed(2)}`;
+};
 
 const Products = () => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [brands, setBrands] = useState(['All']);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [showVariantModal, setShowVariantModal] = useState(false);
   const { addToCart } = useCart();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  
-  // Initialize state from URL parameters
-  const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
-  const [selectedBrand, setSelectedBrand] = useState(searchParams.get('brand') || 'All');
 
-  const ProductIcon = FaPumpSoap;
+  const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
+  const selectedCategory = searchParams.get('category') || 'All';
+  const selectedBrand = searchParams.get('brand') || 'All';
 
   useEffect(() => {
-    fetchProducts();
-    fetchBrands();
+    document.title = 'Car Detailing Products | AUTOBATH Kajang';
+    (async () => {
+      try {
+        const response = await api.get('/api/products');
+        setProducts((response.data.products || []).filter((p) => p.is_active !== false));
+      } catch (err) {
+        setError('Failed to load products');
+        console.error('Error fetching products:', err);
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, []);
 
-  // Sync state with URL parameters on page load/back navigation
+  const setParam = (key, value) => {
+    const params = new URLSearchParams(searchParams);
+    if (!value || value === 'All') params.delete(key);
+    else params.set(key, value);
+    setSearchParams(params, { replace: true });
+  };
+
+  // Debounced URL update for the search box
   useEffect(() => {
-    const search = searchParams.get('search') || '';
-    const brand = searchParams.get('brand') || 'All';
-    setSearchQuery(search);
-    setSelectedBrand(brand);
-  }, [searchParams]);
-
-  const fetchProducts = async () => {
-    try {
-      setLoading(true);
-      const response = await api.get('/api/products');
-      setProducts(response.data.products);
-    } catch (err) {
-      setError('Failed to load products');
-      console.error('Error fetching products:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchBrands = async () => {
-    try {
-      const response = await api.get('/api/products/brands/list');
-      setBrands(['All', ...(response.data.brands || [])]);
-    } catch (err) {
-      console.error('Error fetching brands:', err);
-    }
-  };
-
-
-  // Update URL when search parameters change
-  const updateSearchParams = (search, brand) => {
-    const params = new URLSearchParams();
-    if (search && search.trim()) {
-      params.set('search', search.trim());
-    }
-    if (brand && brand !== 'All') {
-      params.set('brand', brand);
-    }
-    setSearchParams(params);
-  };
-
-  // Handle search query change
-  const handleSearchChange = (value) => {
-    setSearchQuery(value);
-  };
-
-  // Debounce URL update for search query
-  useEffect(() => {
-    const timeoutId = setTimeout(() => {
-      updateSearchParams(searchQuery, selectedBrand);
+    const t = setTimeout(() => {
+      if ((searchParams.get('search') || '') !== searchQuery.trim()) setParam('search', searchQuery.trim());
     }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
 
-    return () => clearTimeout(timeoutId);
-  }, [searchQuery, selectedBrand]);
+  const categories = useMemo(() => {
+    const present = new Set(products.map((p) => p.category).filter(Boolean));
+    const ordered = PRODUCT_CATEGORIES.map((c) => c.name).filter((n) => present.has(n));
+    const extra = [...present].filter((n) => !ordered.includes(n)).sort();
+    return ['All', ...ordered, ...extra];
+  }, [products]);
 
-  // Handle brand filter change
-  const handleBrandChange = (brand) => {
-    setSelectedBrand(brand);
-    updateSearchParams(searchQuery, brand);
-  };
+  const brands = useMemo(
+    () => ['All', ...[...new Set(products.map((p) => p.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b))],
+    [products]
+  );
 
-  // Clear all filters
-  const clearFilters = () => {
-    setSearchQuery('');
-    setSelectedBrand('All');
-    setSearchParams({});
-  };
+  const countFor = (cat) => (cat === 'All' ? products.length : products.filter((p) => p.category === cat).length);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products
+      .filter((p) => selectedCategory === 'All' || p.category === selectedCategory)
+      .filter((p) => selectedBrand === 'All' || p.brand === selectedBrand)
+      .filter((p) => !q || [p.name, p.brand, p.category, p.shopee_title].filter(Boolean).join(' ').toLowerCase().includes(q))
+      .sort((a, b) => (b.stock > 0) - (a.stock > 0) || (b.shopee_sold || 0) - (a.shopee_sold || 0));
+  }, [products, selectedCategory, selectedBrand, searchQuery]);
 
   const handleAddToCart = (product, selectedVariant = null) => {
     addToCart(product, selectedVariant);
@@ -106,7 +102,6 @@ const Products = () => {
   };
 
   const handleAddToCartClick = (product) => {
-    // Check if product has variants
     if (product.colors && product.colors.length > 0) {
       setSelectedProduct(product);
       setShowVariantModal(true);
@@ -115,222 +110,230 @@ const Products = () => {
     }
   };
 
-  const filteredProducts = products
-    .filter(product => selectedBrand === 'All' || product.brand === selectedBrand)
-    .filter(p =>
-    p.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
-  );
+  const clearFilters = () => {
+    setSearchQuery('');
+    setSearchParams({});
+  };
 
-  if (loading) {
+  const isFiltering = searchQuery.trim().length > 0 || selectedBrand !== 'All' || selectedCategory !== 'All';
+
+  if (loading || error) {
     return (
       <div className="py-20">
         <div className="container">
           <div className="section-title">
-            <h2>Our Products</h2>
-            <p>Loading products...</p>
+            <h1 className="text-3xl font-bold text-primary">Car Detailing Products</h1>
+            <p className={error ? 'text-red-500' : ''} role={error ? 'alert' : 'status'}>
+              {error ? 'Could not load products. Please refresh, or shop on Shopee.' : 'Loading products...'}
+            </p>
+            {error && (
+              <a href={SHOPEE_SHOP_URL} target="_blank" rel="noopener noreferrer" className="btn inline-flex items-center gap-2 mt-4">
+                <SiShopee /> Shop on Shopee
+              </a>
+            )}
           </div>
         </div>
       </div>
     );
   }
 
-  if (error) {
-    return (
-      <div className="py-20">
-        <div className="container">
-          <div className="section-title">
-            <h2>Our Products</h2>
-            <p className="text-red-500">Error loading products</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const isSearching = searchQuery.trim().length > 0 || selectedBrand !== 'All';
   return (
     <div className="py-12 sm:py-16 md:py-20">
       <div className="container px-4">
         <div className="section-title">
-          <h2>Our Products</h2>
-          <p>Premium car detailing products for professional results</p>
-        </div>
-
-        {/* Search Bar */}
-        <div className="max-w-md mx-auto mb-8 relative">
-          <input
-            type="text"
-            className="form-control text-center pr-10"
-            placeholder="Search products..."
-            value={searchQuery}
-            onChange={(e) => handleSearchChange(e.target.value)}
-          />
-          {searchQuery && (
-            <button
-              onClick={clearFilters}
-              className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
-              title="Clear search"
+          <h1 className="text-3xl sm:text-4xl font-bold text-primary mb-2">Car Detailing Products</h1>
+          <p>Brushes, towels, foam cannons and car care chemicals we use and sell in Kajang. Order here, or buy the same items on our Shopee store.</p>
+          <div className="flex flex-wrap justify-center gap-3 mt-4">
+            <a
+              href={SHOPEE_SHOP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#ee4d2d] text-white font-semibold hover:opacity-90"
             >
-              <FaTimes />
-            </button>
-          )}
+              <SiShopee /> Shopee store
+            </a>
+            <a
+              href={INSTAGRAM_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gray-300 text-gray-800 font-semibold hover:bg-gray-100"
+            >
+              <FaInstagram /> {INSTAGRAM_HANDLE}
+            </a>
+          </div>
         </div>
 
-        {isSearching && (
-          <div className="text-center text-gray-600 mb-6">
-              {filteredProducts.length} products found
+        {/* Search + brand */}
+        <div className="max-w-2xl mx-auto mb-6 flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <label htmlFor="product-search" className="sr-only">Search products</label>
+            <input
+              id="product-search"
+              type="search"
+              className="form-control pr-10"
+              placeholder="Search brush, towel, foam cannon..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                aria-label="Clear search"
+              >
+                <FaTimes />
+              </button>
+            )}
           </div>
-        )}
+          <label htmlFor="brand-filter" className="sr-only">Brand</label>
+          <select
+            id="brand-filter"
+            className="form-control sm:w-48"
+            value={selectedBrand}
+            onChange={(e) => setParam('brand', e.target.value)}
+          >
+            {brands.map((b) => (
+              <option key={b} value={b}>{b === 'All' ? 'All brands' : b}</option>
+            ))}
+          </select>
+        </div>
 
-        {/* Brand Filter */}
-        <div className="flex flex-wrap justify-center gap-2 sm:gap-4 mb-8 sm:mb-12">
-          {brands.map(brand => {
-            const displayText = brand === 'All' ? 'All' : brand;
-            const isSelected = selectedBrand === brand || (brand === 'All' && selectedBrand === 'All');
+        {/* Category chips */}
+        <div className="flex gap-2 overflow-x-auto pb-2 mb-8 sm:flex-wrap sm:justify-center sm:overflow-visible" role="tablist" aria-label="Product categories">
+          {categories.map((cat) => {
+            const active = selectedCategory === cat;
             return (
               <button
-                key={brand}
-                className={`px-4 sm:px-6 py-2 sm:py-3 rounded-full text-sm sm:text-base font-semibold transition-all duration-300 ${
-                  isSelected
-                    ? 'bg-secondary text-white shadow-lg' 
-                    : 'bg-gray-200 text-gray-700 hover:bg-secondary hover:text-white'
+                key={cat}
+                role="tab"
+                aria-selected={active}
+                className={`shrink-0 px-4 py-2 rounded-full text-sm font-semibold transition-colors ${
+                  active ? 'bg-secondary text-white shadow' : 'bg-gray-100 text-gray-700 hover:bg-secondary hover:text-white'
                 }`}
-                onClick={() => handleBrandChange(brand)}
+                onClick={() => setParam('category', cat)}
               >
-                {displayText}
+                {cat === 'All' ? 'All products' : cat} <span className="opacity-70">({countFor(cat)})</span>
               </button>
             );
           })}
-          {isSearching && (
-            <button
-              onClick={clearFilters}
-              className="px-4 sm:px-6 py-2 sm:py-3 rounded-full text-sm sm:text-base font-semibold bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all duration-300 flex items-center gap-2"
-              title="Clear all filters"
-            >
-              <FaTimes /> Clear
-            </button>
-          )}
         </div>
 
-        {/* Products Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {filteredProducts.map(product => {
+        {isFiltering && (
+          <div className="text-center text-gray-600 mb-6" role="status">
+            {filteredProducts.length} product{filteredProducts.length === 1 ? '' : 's'} found
+            <button onClick={clearFilters} className="ml-3 underline hover:text-secondary">Clear filters</button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-6">
+          {filteredProducts.map((product) => {
+            const imageUrl = primaryImage(product);
+            const stock = stockLabel(product.stock);
+            const soldOut = product.stock <= 0;
             return (
-              <div 
-                key={product.id} 
-                className="card group hover:shadow-xl transition-all duration-300 cursor-pointer"
-                onClick={() => navigate(`/product/${product.id}`)}
+              <article
+                key={product.id}
+                className="card group hover:shadow-xl transition-all duration-300 flex flex-col"
               >
-                <div className="aspect-square flex items-center justify-center bg-gradient-to-br from-secondary/10 to-secondary/20 overflow-hidden relative">
-                  {(() => {
-                    // Get image URL from either images array or main image_url field
-                    let imageUrl = null;
-                    if (product.images && product.images.length > 0) {
-                      // Prefer .jpg files over .heic files for better browser compatibility
-                      const jpgImage = product.images.find(img => img.image_url && img.image_url.toLowerCase().endsWith('.jpg'));
-                      imageUrl = jpgImage ? getImageUrl(jpgImage.image_url) : getImageUrl(product.images[0].image_url);
-                    } else if (product.image_url && product.image_url.trim() !== '') {
-                      imageUrl = getImageUrl(product.image_url);
-                    }
-                    
-                    
-                    if (imageUrl) {
-                      return (
-                        <>
-                          <img loading="lazy" decoding="async" 
-                            src={imageUrl} 
-                            alt={product.name}
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              // If it's a .heic file that failed, try to find a .jpg alternative
-                              if (imageUrl && imageUrl.toLowerCase().endsWith('.heic') && product.images && product.images.length > 1) {
-                                const jpgImage = product.images.find(img => img.image_url && img.image_url.toLowerCase().endsWith('.jpg'));
-                                if (jpgImage) {
-                                  e.target.src = getImageUrl(jpgImage.image_url);
-                                  return;
-                                }
-                              }
-                              e.target.style.display = 'none';
-                              e.target.nextSibling.style.display = 'flex';
-                            }}
-                            onLoad={(e) => {
-                              e.target.nextSibling.style.display = 'none';
-                            }}
-                          />
-                          <div className="absolute inset-0 flex items-center justify-center" style={{ display: 'none' }}>
-                            <ProductIcon className="text-6xl text-secondary" />
-                          </div>
-                        </>
-                      );
-                    }
-                    return (
-                      <ProductIcon className="text-6xl text-secondary" />
-                    );
-                  })()}
-                </div>
-                <div className="p-6">
-                  <div className="flex items-center gap-2 mb-3">
-                    <h3 className="text-xl font-bold text-primary hover:text-secondary transition-colors">
-                      {product.name}
-                    </h3>
+                <button
+                  type="button"
+                  className="aspect-square flex items-center justify-center bg-gray-50 overflow-hidden relative"
+                  onClick={() => navigate(`/product/${product.id}`)}
+                  aria-label={`View ${product.name}`}
+                >
+                  {imageUrl ? (
+                    <img
+                      loading="lazy"
+                      decoding="async"
+                      src={imageUrl}
+                      alt={product.name}
+                      className={`w-full h-full object-cover ${soldOut ? 'opacity-60' : ''}`}
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    <ProductIcon className="text-5xl text-secondary" />
+                  )}
+                  {stock && (
+                    <span className={`absolute top-2 left-2 text-xs font-semibold px-2 py-1 rounded-full ${stock.tone}`}>
+                      {stock.text}
+                    </span>
+                  )}
+                </button>
+                <div className="p-3 sm:p-5 flex flex-col flex-1">
+                  <div className="flex flex-wrap items-center gap-1 mb-2 text-xs">
+                    <span className="inline-flex items-center gap-1 bg-secondary/10 text-secondary px-2 py-0.5 rounded-full">
+                      <FaTags /> {product.brand || 'Unbranded'}
+                    </span>
                     {product.colors && product.colors.length > 0 && (
-                      <span className="inline-flex items-center gap-1 bg-blue-100 text-blue-700 text-xs px-2 py-1 rounded-full font-medium">
-                        <FaTags className="text-xs" />
-                        {product.colors.length} variant{product.colors.length > 1 ? 's' : ''}
+                      <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+                        {product.colors.length} options
                       </span>
                     )}
                   </div>
-                  <p className="text-gray-600 mb-4 leading-relaxed line-clamp-2">{product.description}</p>
-                  <div className="flex justify-between items-center mb-3 text-sm text-gray-500">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 bg-secondary/10 text-secondary px-3 py-1 rounded-full">
-                        <FaTags /> {product.brand || 'Unbranded'}
-                      </span>
-                      <span className="inline-flex items-center gap-1 bg-gray-100 text-gray-600 px-3 py-1 rounded-full">
-                        {product.category || 'General'}
-                      </span>
-                    </div>
-                    <span>Stock: {product.stock}</span>
-                  </div>
-                  <div className="text-sm text-gray-500 mb-4">Sold: {product.sold ?? 0}</div>
-                  <div className="text-2xl font-bold text-primary mb-4">RM {product.price.toFixed(2)}</div>
-                  <div className="flex gap-2">
-                    <button 
-                      className="btn flex-1 flex items-center justify-center gap-2"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleAddToCartClick(product);
-                      }}
-                      disabled={product.stock === 0}
+                  <h2
+                    className="text-sm sm:text-lg font-bold text-primary hover:text-secondary transition-colors cursor-pointer line-clamp-2 mb-1"
+                    onClick={() => navigate(`/product/${product.id}`)}
+                  >
+                    {product.name}
+                  </h2>
+                  {(product.shopee_rating || product.shopee_sold > 0) && (
+                    <p className="text-xs text-gray-600 mb-2 flex items-center gap-1">
+                      {product.shopee_rating && (
+                        <>
+                          <FaStar className="text-yellow-400" aria-hidden="true" />
+                          {Number(product.shopee_rating).toFixed(1)}
+                          {product.shopee_rating_count ? ` (${product.shopee_rating_count})` : ''}
+                          {product.shopee_sold > 0 && ' · '}
+                        </>
+                      )}
+                      {product.shopee_sold > 0 && `${product.shopee_sold} sold on Shopee`}
+                    </p>
+                  )}
+                  <div className="text-lg sm:text-2xl font-bold text-primary mb-3 mt-auto">{priceText(product)}</div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      className="btn flex-1 flex items-center justify-center gap-2 text-sm"
+                      onClick={() => handleAddToCartClick(product)}
+                      disabled={soldOut}
                     >
-                      <FaShoppingCart /> 
-                      {product.stock === 0 ? 'Out of Stock' : 'Add to Cart'}
+                      <FaShoppingCart /> {soldOut ? 'Out of stock' : 'Add to cart'}
                     </button>
-                    <button 
-                      className="px-4 py-2 border border-secondary text-secondary hover:bg-secondary hover:text-white rounded-lg transition-colors flex items-center justify-center"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(`/product/${product.id}`);
-                      }}
-                      title="View Details"
-                    >
-                      <FaEye />
-                    </button>
+                    {product.shopee_url ? (
+                      <a
+                        href={product.shopee_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-2 rounded-lg bg-[#ee4d2d] text-white text-sm font-semibold hover:opacity-90 flex items-center justify-center gap-2"
+                        aria-label={`Buy ${product.name} on Shopee`}
+                      >
+                        <SiShopee /> Shopee
+                      </a>
+                    ) : (
+                      <button
+                        className="px-3 py-2 border border-secondary text-secondary hover:bg-secondary hover:text-white rounded-lg flex items-center justify-center"
+                        onClick={() => navigate(`/product/${product.id}`)}
+                        aria-label={`View ${product.name}`}
+                      >
+                        <FaEye />
+                      </button>
+                    )}
                   </div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
 
         {filteredProducts.length === 0 && (
           <div className="text-center py-12">
-            <p className="text-gray-600 text-lg">No products found</p>
+            <p className="text-gray-600 text-lg mb-4">No products match your search.</p>
+            <button onClick={clearFilters} className="btn">Show all products</button>
           </div>
         )}
       </div>
 
-      {/* Variant Selection Modal */}
       <VariantSelectionModal
         isOpen={showVariantModal}
         onClose={() => {

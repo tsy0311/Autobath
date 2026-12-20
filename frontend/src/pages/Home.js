@@ -2,8 +2,10 @@
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { 
-  FaArrowRight, FaCalendarAlt, FaCar, FaTruck, FaTools, FaSprayCan, FaStar
+  FaArrowRight, FaCalendarAlt, FaCar, FaTruck, FaTools, FaSprayCan, FaStar, FaInstagram
 } from 'react-icons/fa';
+import { SiShopee } from 'react-icons/si';
+import { PRODUCT_CATEGORIES, SHOPEE_SHOP_URL, INSTAGRAM_URL, INSTAGRAM_HANDLE } from '../constants/shop';
 
 const Home = () => {
 
@@ -296,6 +298,41 @@ const Home = () => {
       </section>
 
 
+      {/* Shop products: same catalogue as the Shopee store */}
+      <section className="py-12 sm:py-16 md:py-20 bg-gray-50" aria-labelledby="shop-heading">
+        <div className="container px-4">
+          <div className="section-title">
+            <h2 id="shop-heading">{"Shop Car Care Products"}</h2>
+            <p>{"The brushes, towels, foam cannons and chemicals we use in the shop. Order here or on Shopee."}</p>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-8">
+            {PRODUCT_CATEGORIES.map((c) => (
+              <Link
+                key={c.name}
+                to={`/products?category=${encodeURIComponent(c.name)}`}
+                className="block bg-white rounded-xl p-4 border border-gray-200 hover:border-secondary hover:shadow-lg transition-all"
+              >
+                <span className="block font-bold text-primary text-sm sm:text-base mb-1">{c.name}</span>
+                <span className="block text-xs sm:text-sm text-gray-600 leading-snug">{c.blurb}</span>
+              </Link>
+            ))}
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <Link to="/products" className="btn inline-flex items-center justify-center gap-2">
+              {"Browse all products"} <FaArrowRight />
+            </Link>
+            <a
+              href={SHOPEE_SHOP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#ee4d2d] text-white font-semibold hover:opacity-90"
+            >
+              <SiShopee /> {"Visit our Shopee store"}
+            </a>
+          </div>
+        </div>
+      </section>
+
       {/* Instagram Feeds (3 posts) */}
       <section className="py-12 sm:py-16 md:py-20 bg-white">
         <div className="container">
@@ -359,12 +396,12 @@ const Home = () => {
           </div>
           <div className="text-center mt-8">
             <a
-              href="https://www.instagram.com/autobath_my/"
+              href={INSTAGRAM_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 text-primary font-semibold hover:text-secondary transition-colors"
             >
-              Follow us on Instagram @autobath_my
+              <FaInstagram /> Follow us on Instagram {INSTAGRAM_HANDLE}
             </a>
           </div>
         </div>

@@ -1,10 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { FaArrowLeft, FaShoppingCart, FaHeart, FaShare, FaStar, FaPlus, FaMinus, FaPalette, FaTruck, FaStore, FaCheck } from 'react-icons/fa';
+import { FaArrowLeft, FaShoppingCart, FaShare, FaStar, FaPlus, FaMinus, FaPalette, FaTruck, FaStore, FaCheck, FaInstagram, FaExclamationTriangle } from 'react-icons/fa';
+import { SiShopee } from 'react-icons/si';
+import { INSTAGRAM_URL, INSTAGRAM_HANDLE, isNonHalal, stockLabel } from '../constants/shop';
 import { toast } from 'react-toastify';
 import api from '../services/api';
 import { useCart } from '../context/CartContext';
 import { getImageUrl } from '../utils/imageUtils';
+
+const variantInStock = (v) => v.is_available !== false && !(v.stock !== undefined && v.stock !== null && v.stock <= 0);
 
 const ProductDetail = () => {
   const { id } = useParams();
@@ -24,8 +28,9 @@ const ProductDetail = () => {
       if (response.data.success) {
         setProduct(response.data.product);
         // Set default color if available
-        if (response.data.product.colors && response.data.product.colors.length > 0) {
-          setSelectedColor(response.data.product.colors[0]);
+        const variants = response.data.product.colors || [];
+        if (variants.length > 0) {
+          setSelectedColor(variants.find(variantInStock) || null);
         }
       }
     } catch (error) {
@@ -41,19 +46,73 @@ const ProductDetail = () => {
     fetchProduct();
   }, [fetchProduct]);
 
+  // Page title, description and Product structured data for search and link previews
+  useEffect(() => {
+    if (!product) return undefined;
+    const prevTitle = document.title;
+    document.title = `${product.name} | AUTOBATH`;
+    const meta = document.querySelector('meta[name="description"]');
+    const prevDesc = meta?.getAttribute('content');
+    const summary = (product.description || '').replace(/\s+/g, ' ').trim().slice(0, 155);
+    if (meta && summary) meta.setAttribute('content', summary);
+
+    const ld = document.createElement('script');
+    ld.type = 'application/ld+json';
+    ld.id = 'product-ld';
+    const image = product.images?.[0]?.image_url || product.image_url;
+    ld.text = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: product.name,
+      description: summary || undefined,
+      brand: product.brand ? { '@type': 'Brand', name: product.brand } : undefined,
+      category: product.category || undefined,
+      image: image ? new URL(getImageUrl(image), window.location.origin).href : undefined,
+      offers: {
+        '@type': 'Offer',
+        priceCurrency: 'MYR',
+        price: Number(product.price).toFixed(2),
+        availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        url: window.location.href,
+      },
+    });
+    document.head.appendChild(ld);
+    return () => {
+      document.title = prevTitle;
+      if (meta && prevDesc) meta.setAttribute('content', prevDesc);
+      ld.remove();
+    };
+  }, [product]);
+
+  const soldOut = !product || product.stock <= 0 || (selectedColor && !variantInStock(selectedColor));
+  const maxQty = Math.max(1, Math.min(99, selectedColor?.stock > 0 ? selectedColor.stock : product?.stock || 1));
+
+  const handleShare = async () => {
+    const shareData = { title: product.name, url: window.location.href };
+    try {
+      if (navigator.share) await navigator.share(shareData);
+      else {
+        await navigator.clipboard.writeText(window.location.href);
+        toast.success('Link copied');
+      }
+    } catch (e) {
+      // user cancelled share sheet
+    }
+  };
+
   const handleAddToCart = () => {
     if (!product) return;
 
-    // Pass product and selectedVariant to match CartContext expectations
-    addToCart(product, selectedColor || null);
-    toast.success(`${product.name}${selectedColor ? ` (${selectedColor.color_name})` : ''} added to cart!`);
+    if (soldOut) return;
+    for (let i = 0; i < quantity; i++) addToCart(product, selectedColor || null);
+    toast.success(`${quantity} × ${product.name}${selectedColor ? ` (${selectedColor.color_name})` : ''} added to cart!`);
   };
 
   const handleBuyNow = () => {
     if (!product) return;
 
-    // Add to cart first - pass product and selectedVariant to match CartContext expectations
-    addToCart(product, selectedColor || null);
+    if (soldOut) return;
+    for (let i = 0; i < quantity; i++) addToCart(product, selectedColor || null);
     
     // Navigate to cart page
     navigate('/cart');
@@ -78,7 +137,7 @@ const ProductDetail = () => {
 
   const handleQuantityChange = (change) => {
     const newQuantity = quantity + change;
-    if (newQuantity >= 1 && newQuantity <= 99) {
+    if (newQuantity >= 1 && newQuantity <= maxQty) {
       setQuantity(newQuantity);
     }
   };
@@ -182,23 +241,23 @@ const ProductDetail = () => {
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-4 mb-4">
-                <div className="flex items-center gap-1">
-                  <FaStar className="text-yellow-400" />
-                  <FaStar className="text-yellow-400" />
-                  <FaStar className="text-yellow-400" />
-                  <FaStar className="text-yellow-400" />
-                  <FaStar className="text-yellow-400" />
-                  <span className="ml-2 text-sm text-gray-600">(4.8)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button className="p-2 text-gray-400 hover:text-red-500 transition-colors">
-                    <FaHeart />
-                  </button>
-                  <button className="p-2 text-gray-400 hover:text-blue-500 transition-colors">
-                    <FaShare />
-                  </button>
-                </div>
+              <div className="flex flex-wrap items-center gap-3 mb-4 text-sm text-gray-600">
+                {product.shopee_rating && (
+                  <span className="flex items-center gap-1">
+                    <FaStar className="text-yellow-400" aria-hidden="true" />
+                    {Number(product.shopee_rating).toFixed(1)} on Shopee
+                    {product.shopee_rating_count ? ` (${product.shopee_rating_count} ratings)` : ''}
+                  </span>
+                )}
+                {product.shopee_sold > 0 && <span>{product.shopee_sold} sold on Shopee</span>}
+                {stockLabel(product.stock) && (
+                  <span className={`px-2 py-0.5 rounded-full font-semibold ${stockLabel(product.stock).tone}`}>
+                    {stockLabel(product.stock).text}
+                  </span>
+                )}
+                <button onClick={handleShare} className="p-2 text-gray-400 hover:text-blue-500 transition-colors" aria-label="Share this product">
+                  <FaShare />
+                </button>
               </div>
             </div>
 
@@ -219,29 +278,37 @@ const ProductDetail = () => {
               <div>
                 <h3 className="text-lg font-semibold text-primary mb-3 flex items-center gap-2">
                   <FaPalette className="text-secondary" />
-                  Color Options
+                  Options
                 </h3>
                 <div className="flex flex-wrap gap-3">
                   {product.colors.map((color) => (
                     <button
                       key={color.id}
-                      onClick={() => setSelectedColor(color)}
-                      className={`flex items-center gap-2 px-4 py-2 rounded-lg border-2 transition-all ${
+                      onClick={() => {
+                        setSelectedColor(color);
+                        setQuantity(1);
+                      }}
+                      disabled={!variantInStock(color)}
+                      aria-pressed={selectedColor?.id === color.id}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-lg border-2 transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
                         selectedColor?.id === color.id
                           ? 'border-secondary bg-secondary/10 text-secondary'
                           : 'border-gray-200 hover:border-gray-300'
                       }`}
                     >
-                      {color.color_code && (
+                      {color.color_image_url ? (
+                        <img src={getImageUrl(color.color_image_url)} alt="" className="w-8 h-8 rounded object-cover" loading="lazy" />
+                      ) : color.color_code ? (
                         <div
                           className="w-4 h-4 rounded-full border border-gray-300"
                           style={{ backgroundColor: color.color_code }}
                         ></div>
-                      )}
+                      ) : null}
                       <span className="font-medium">{color.color_name}</span>
+                      {!variantInStock(color) && <span className="text-xs">(sold out)</span>}
                       {color.price_adjustment !== 0 && (
                         <span className="text-sm text-gray-500">
-                          ({color.price_adjustment > 0 ? '+' : ''}RM {color.price_adjustment})
+                          ({color.price_adjustment > 0 ? '+' : ''}RM {Number(color.price_adjustment).toFixed(2)})
                         </span>
                       )}
                       {selectedColor?.id === color.id && (
@@ -275,27 +342,54 @@ const ProductDetail = () => {
                   </button>
                 </div>
                 <span className="text-sm text-gray-600">
-                  {product.stock} in stock
+                  {soldOut ? 'Out of stock' : `${selectedColor?.stock > 0 ? selectedColor.stock : product.stock} available`}
                 </span>
               </div>
             </div>
 
             {/* Action Buttons */}
-            <div className="flex gap-4">
+            {isNonHalal(product) && (
+              <p className="flex items-start gap-2 text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-3">
+                <FaExclamationTriangle className="mt-0.5 shrink-0" aria-hidden="true" />
+                Contains pig/boar hair bristles (non-halal).
+              </p>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-3">
               <button
                 onClick={handleAddToCart}
-                className="flex-1 bg-secondary hover:bg-secondary-dark text-white py-4 px-6 rounded-xl font-bold text-lg transition-colors flex items-center justify-center gap-2"
+                disabled={soldOut}
+                className="flex-1 bg-secondary hover:bg-secondary-dark text-white py-4 px-6 rounded-xl font-bold text-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <FaShoppingCart />
-                Add to Cart
+                {soldOut ? 'Out of stock' : 'Add to Cart'}
               </button>
-              <button 
+              <button
                 onClick={handleBuyNow}
-                className="px-6 py-4 border-2 border-secondary text-secondary hover:bg-secondary hover:text-white rounded-xl font-bold transition-colors"
+                disabled={soldOut}
+                className="px-6 py-4 border-2 border-secondary text-secondary hover:bg-secondary hover:text-white rounded-xl font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Buy Now
               </button>
             </div>
+            {product.shopee_url && (
+              <a
+                href={product.shopee_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full bg-[#ee4d2d] hover:opacity-90 text-white py-4 px-6 rounded-xl font-bold text-lg flex items-center justify-center gap-2"
+              >
+                <SiShopee /> Buy on Shopee
+              </a>
+            )}
+            <a
+              href={INSTAGRAM_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2 text-sm text-gray-600 hover:text-secondary"
+            >
+              <FaInstagram /> See it in use on Instagram {INSTAGRAM_HANDLE}
+            </a>
 
             {/* Delivery Info */}
             <div className="bg-gray-50 rounded-xl p-4">
@@ -318,7 +412,7 @@ const ProductDetail = () => {
         <div className="mt-12">
           <div className="border-b border-gray-200">
             <nav className="flex space-x-8">
-              {['description', 'specifications', 'reviews'].map((tab) => (
+              {['description', 'specifications'].map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
@@ -337,7 +431,7 @@ const ProductDetail = () => {
           <div className="py-8">
             {activeTab === 'description' && (
               <div className="prose max-w-none">
-                <p className="text-gray-700 leading-relaxed">
+                <p className="text-gray-700 leading-relaxed whitespace-pre-line">
                   {product.description || 'No description available for this product.'}
                 </p>
               </div>
@@ -360,6 +454,16 @@ const ProductDetail = () => {
                       <dt className="text-gray-600">Stock:</dt>
                       <dd className="font-medium">{product.stock} units</dd>
                     </div>
+                    {product.shopee_title && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-gray-600 shrink-0">Shopee listing:</dt>
+                        <dd className="font-medium text-right">
+                          <a href={product.shopee_url} target="_blank" rel="noopener noreferrer" className="underline hover:text-secondary">
+                            {product.shopee_title}
+                          </a>
+                        </dd>
+                      </div>
+                    )}
                     {selectedColor && (
                       <div className="flex justify-between">
                         <dt className="text-gray-600">Selected Color:</dt>
@@ -392,13 +496,6 @@ const ProductDetail = () => {
               </div>
             )}
 
-            {activeTab === 'reviews' && (
-              <div className="text-center py-12">
-                <FaStar className="text-4xl text-gray-300 mx-auto mb-4" />
-                <h3 className="text-xl font-semibold text-gray-600 mb-2">No reviews yet</h3>
-                <p className="text-gray-500">Be the first to review this product!</p>
-              </div>
-            )}
           </div>
         </div>
       </div>

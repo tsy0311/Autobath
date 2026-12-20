@@ -1,6 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { FaMapMarkerAlt, FaEnvelope, FaInstagram, FaWhatsapp, FaClock, FaCalendarAlt } from 'react-icons/fa';
+import { SiShopee } from 'react-icons/si';
+import { SHOPEE_SHOP_URL, INSTAGRAM_URL, INSTAGRAM_HANDLE } from '../constants/shop';
 
 const Footer = () => {
   const currentYear = new Date().getFullYear();
@@ -109,15 +111,22 @@ const Footer = () => {
             <h3 className="text-xl font-bold mb-4 relative pb-2 after:content-[''] after:absolute after:bottom-0 after:left-0 after:w-12 after:h-0.5 after:bg-secondary">
               {"Follow Us"}
             </h3>
-            <div className="flex gap-4">
-              <a 
-                href="https://www.instagram.com/autobath_my" 
+            <div className="space-y-3">
+              <a
+                href={INSTAGRAM_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label="Instagram"
-                className="text-gray-300 hover:text-secondary transition-colors duration-300 text-2xl"
+                className="text-gray-300 hover:text-secondary transition-colors flex items-center gap-2"
               >
-                <FaInstagram />
+                <FaInstagram className="text-xl" /> {INSTAGRAM_HANDLE}
+              </a>
+              <a
+                href={SHOPEE_SHOP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-gray-300 hover:text-secondary transition-colors flex items-center gap-2"
+              >
+                <SiShopee className="text-xl" /> {"Shopee: AUTOBATH Detailing & Accessories"}
               </a>
             </div>
           </div>
