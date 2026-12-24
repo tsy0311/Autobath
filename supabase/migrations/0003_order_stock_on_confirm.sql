@@ -223,7 +223,8 @@ grant execute on function public.approved_reviews() to anon, authenticated;
 
 -- ---------- my_bookings: the signed-in user's own bookings ----------
 
--- p_email is accepted for the existing client call and ignored: the caller's own account email decides.
+-- p_email is accepted for the existing client call and ignored: the caller's own account email decides,
+-- and only once that email is confirmed (otherwise anyone could sign up with someone else's email).
 create or replace function public.my_bookings(p_email text default null)
 returns table (id bigint, service_name text, service_type text, vehicle_type text, date date,
                time_slot text, duration_minutes int, status text, notes text, created_at timestamptz)
@@ -233,7 +234,8 @@ language sql stable security definer set search_path = '' as $$
   from public.bookings b
   where (select auth.uid()) is not null
     and public.normalize_email(b.customer_email) =
-        public.normalize_email((select u.email from auth.users u where u.id = (select auth.uid())))
+        public.normalize_email((select u.email from auth.users u
+                                where u.id = (select auth.uid()) and u.email_confirmed_at is not null))
   order by b.date desc, b.time_slot desc
 $$;
 revoke all on function public.my_bookings(text) from public;
@@ -244,21 +246,31 @@ grant execute on function public.my_bookings(text) to anon, authenticated;
 create index if not exists bookings_email_created_at_idx on public.bookings (public.normalize_email(customer_email), created_at);
 create index if not exists bookings_created_at_idx on public.bookings (created_at);
 
-create or replace function public.booking_allowed(p_email text) returns boolean
-language sql stable security definer set search_path = '' as $$
-  select (select count(*) from public.bookings
-          where public.normalize_email(customer_email) = public.normalize_email(p_email)
-            and created_at > now() - interval '1 hour') < 3
-     and (select count(*) from public.bookings where created_at > now() - interval '10 minutes') < 30
-$$;
-revoke all on function public.booking_allowed(text) from public;
-grant execute on function public.booking_allowed(text) to anon, authenticated;
+-- Throttle visitor bookings in a trigger, so visitors cannot call the check themselves.
+-- 3 per mailbox per hour and 30 site-wide per 10 minutes; admins and service_role are not limited.
+create or replace function public.bookings_throttle() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if current_setting('role', true) in ('anon', 'authenticated') and not public.is_admin() then
+    if (select count(*) from public.bookings
+        where public.normalize_email(customer_email) = public.normalize_email(new.customer_email)
+          and created_at > now() - interval '1 hour') >= 3
+       or (select count(*) from public.bookings where created_at > now() - interval '10 minutes') >= 30 then
+      raise exception 'too many bookings, please try again later';
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.bookings_throttle() from public, anon, authenticated;
+
+drop trigger if exists bookings_throttle on public.bookings;
+create trigger bookings_throttle before insert on public.bookings
+  for each row execute function public.bookings_throttle();
 
 drop policy if exists "public submit" on public.bookings;
 create policy "public submit" on public.bookings for insert to anon, authenticated
   with check (status = 'pending' and date >= current_date - 1
-              and duration_minutes between 15 and 480
-              and (select public.booking_allowed(customer_email)));
+              and duration_minutes between 15 and 480);
 
 create or replace function public.proof_upload_allowed() returns boolean
 language sql stable security definer set search_path = '' as $$

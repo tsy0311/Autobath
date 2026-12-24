@@ -62,7 +62,7 @@ test('B3: visitors read no personal review data; approved reviews come from appr
 
 test('B4: my_bookings returns only the signed-in user\'s own bookings, nothing to visitors', async () => {
   const db = await freshDb();
-  await db.exec(`update auth.users set email = 'owner@example.com' where id = '${ADMIN}';
+  await db.exec(`update auth.users set email = 'owner@example.com', email_confirmed_at = now() where id = '${ADMIN}';
     insert into public.bookings (customer_name, customer_email, date, time_slot) values
       ('O', 'Owner@Example.com', current_date, '10:00'), ('X', 'other@example.com', current_date, '11:00');`);
   assert.equal((await as(db, 'anon', `select * from public.my_bookings('other@example.com')`)).rows.length, 0);
@@ -100,7 +100,7 @@ test('N7: bookings have a sane duration and are throttled', async () => {
   await ins('b+1@example.com');
   await ins('B@example.com', 60, '11:00');
   await ins('b+2@example.com', 60, '12:00');
-  await assert.rejects(ins('b@example.com', 60, '13:00'), /row-level security/);
+  await assert.rejects(ins('b@example.com', 60, '13:00'), /too many bookings/);
 });
 
 test('N7: payment proof uploads have a site-wide cap', async () => {
@@ -115,4 +115,20 @@ test('N6: every security definer function in public pins an empty search_path', 
     where n.nspname = 'public' and p.prosecdef`);
   assert.ok(r.rows.length >= 5);
   for (const f of r.rows) assert.deepEqual(f.proconfig, ['search_path=""'], f.proname);
+});
+
+test('C1: my_bookings returns nothing until the account email is confirmed', async () => {
+  const db = await freshDb();
+  await db.exec(`update auth.users set email = 'victim@example.com', email_confirmed_at = null where id = '${ADMIN}';
+    insert into public.bookings (customer_name, customer_email, date, time_slot) values ('V', 'victim@example.com', current_date, '10:00');`);
+  assert.equal((await as(db, 'authenticated', `select * from public.my_bookings(null)`)).rows.length, 0);
+  await db.exec(`update auth.users set email_confirmed_at = now() where id = '${ADMIN}'`);
+  assert.equal((await as(db, 'authenticated', `select * from public.my_bookings(null)`)).rows.length, 1);
+});
+
+test('C3: visitors cannot probe the booking throttle; admins are not throttled', async () => {
+  const db = await freshDb();
+  await assert.rejects(as(db, 'anon', `select public.booking_allowed('a@example.com')`), /permission denied|does not exist/);
+  for (let i = 0; i < 5; i++)
+    await as(db, 'authenticated', `insert into public.bookings (customer_name, customer_email, date, time_slot) values ('B', 'walkin@example.com', current_date + 1, $1)`, [`${10 + i}:00`]);
 });
