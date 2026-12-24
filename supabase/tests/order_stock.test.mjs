@@ -154,7 +154,7 @@ test('visitors cannot expire orders, change orders or read them', async () => {
   assert.equal((await stock(db, pid)).stock, 5);
 });
 
-test('existing orders: confirmed keep their stock, pending and cancelled hold none, stock is not changed', async () => {
+test('existing orders: the old checkout already took their stock, so confirm takes none and cancel returns it', async () => {
   const db = await freshDb({ upTo: 2 });
   const { pid } = await seed(db);
   const mk = (status) =>
@@ -169,11 +169,14 @@ test('existing orders: confirmed keep their stock, pending and cancelled hold no
   assert.equal((await stock(db, pid)).stock, 2); // the old checkout took stock for all three
   const { migration } = await import('./db.mjs');
   await db.exec(migration('0003_order_stock_on_confirm.sql'));
-  const rows = await db.query('select id, stock_reserved from public.orders');
-  const res = Object.fromEntries(rows.rows.map((r) => [r.id, r.stock_reserved]));
-  assert.deepEqual(res, { [ids.pending]: false, [ids.processing]: true, [ids.cancelled]: false });
+  const rows = await db.query('select id, stock_taken from public.orders');
+  const res = Object.fromEntries(rows.rows.map((r) => [r.id, r.stock_taken]));
+  assert.deepEqual(res, { [ids.pending]: true, [ids.processing]: true, [ids.cancelled]: false });
   assert.equal((await stock(db, pid)).stock, 2);
-  // cancelling the confirmed legacy order now returns its unit
-  await db.query(`update public.orders set status = 'cancelled' where id = $1`, [ids.processing]);
-  assert.equal((await stock(db, pid)).stock, 3);
+  // confirming the legacy pending order does not take its unit a second time
+  await db.query(`update public.orders set status = 'processing' where id = $1`, [ids.pending]);
+  assert.equal((await stock(db, pid)).stock, 2);
+  // cancelling legacy orders that hold stock returns it
+  await db.query(`update public.orders set status = 'cancelled' where id in ($1, $2)`, [ids.processing, ids.pending]);
+  assert.equal((await stock(db, pid)).stock, 4);
 });
