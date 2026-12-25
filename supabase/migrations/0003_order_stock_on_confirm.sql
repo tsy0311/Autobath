@@ -14,8 +14,7 @@
 --     (expire_pending_orders(), which every checkout also runs, so no schedule is required).
 --   * Visitors no longer read review rows (they held customer email and ids); approved reviews are
 --     served without personal data by approved_reviews().
---   * my_bookings() (called by the My Bookings page) exists and returns only the signed-in user's
---     own bookings.
+--   * The My Bookings email lookup is removed; any live my_bookings(text) is dropped.
 --   * Visitor bookings have a sane duration and are throttled; payment-proof uploads have a
 --     site-wide cap.
 --   * Security definer functions pin an empty search_path.
@@ -221,25 +220,10 @@ $$;
 revoke all on function public.approved_reviews() from public;
 grant execute on function public.approved_reviews() to anon, authenticated;
 
--- ---------- my_bookings: the signed-in user's own bookings ----------
-
--- p_email is accepted for the existing client call and ignored: the caller's own account email decides,
--- and only once that email is confirmed (otherwise anyone could sign up with someone else's email).
-create or replace function public.my_bookings(p_email text default null)
-returns table (id bigint, service_name text, service_type text, vehicle_type text, date date,
-               time_slot text, duration_minutes int, status text, notes text, created_at timestamptz)
-language sql stable security definer set search_path = '' as $$
-  select b.id, b.service_name, b.service_type, b.vehicle_type, b.date, b.time_slot, b.duration_minutes,
-         b.status, b.notes, b.created_at
-  from public.bookings b
-  where (select auth.uid()) is not null
-    and public.normalize_email(b.customer_email) =
-        public.normalize_email((select u.email from auth.users u
-                                where u.id = (select auth.uid()) and u.email_confirmed_at is not null))
-  order by b.date desc, b.time_slot desc
-$$;
-revoke all on function public.my_bookings(text) from public;
-grant execute on function public.my_bookings(text) to anon, authenticated;
+-- ---------- my_bookings: removed ----------
+-- The site's email lookup for bookings (My Bookings page) is removed: anyone could look up any
+-- email. Drop an out-of-band definition if the live database has one.
+drop function if exists public.my_bookings(text);
 
 -- ---------- visitor bookings and payment proofs: limits ----------
 
