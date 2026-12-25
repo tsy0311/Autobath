@@ -10,7 +10,7 @@ hashed assets in `build/static/`, and Vercel security headers/SPA rewrites.
 Production source maps remain disabled. The existing `REACT_APP_SUPABASE_URL`
 and `REACT_APP_SUPABASE_KEY` variable names are retained for deployment compatibility.
 They must be browser-safe (publishable/anon) values only; no other environment
-variables are injected. Never use a service-role secret in this frontend.
+variables are injected. Never use a service-role secret in this frontend. Build fails closed on a modern secret key or legacy JWT service-role key without echoing the value.
 
 This migration is stacked on the booking-horizon security PR. Merge that PR
 first and verify the new base before merging this one. Confirm production Node
