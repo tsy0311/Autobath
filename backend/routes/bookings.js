@@ -145,42 +145,6 @@ function validateIsoDate(dateStr) {
   return /^\d{4}-\d{2}-\d{2}$/.test(dateStr);
 }
 
-// GET /api/bookings/customer/:email - Get bookings by customer email
-router.get('/customer/:email', (req, res) => {
-  const { email } = req.params;
-  
-  if (!email) {
-    return res.status(400).json({ error: 'Email is required' });
-  }
-  
-  const query = `
-    SELECT 
-      id, 
-      customer_name, 
-      customer_email, 
-      customer_phone, 
-      service_name, 
-      date, 
-      time_slot, 
-      duration_minutes,
-      vehicle_type,
-      notes,
-      status, 
-      created_at
-    FROM bookings
-    WHERE customer_email = ?
-    ORDER BY date DESC, time_slot DESC
-  `;
-  
-  db.all(query, [email], (err, rows) => {
-    if (err) {
-      console.error('Database error:', err);
-      return res.status(500).json({ error: 'Database error' });
-    }
-    res.json({ success: true, bookings: rows });
-  });
-});
-
 // GET /api/bookings - Get all bookings (for admin/owner)
 router.get('/', (req, res) => {
   const query = `
@@ -234,7 +198,7 @@ router.get('/availability', (req, res) => {
 
   // Get all existing bookings for the date (including service names for better info)
   db.all(
-    `SELECT time_slot, duration_minutes, service_name, customer_name FROM bookings WHERE date = ? AND status != 'cancelled' ORDER BY time_slot`,
+    `SELECT time_slot, duration_minutes, service_name FROM bookings WHERE date = ? AND status != 'cancelled' ORDER BY time_slot`,
     [date],
     (err, rows) => {
       if (err) {
