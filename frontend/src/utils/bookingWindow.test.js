@@ -1,3 +1,4 @@
+import { test, expect } from 'vitest';
 import { bookingWindow, isBookableDate } from './bookingWindow';
 test('shop date uses Kuala Lumpur and includes date 60, not 61', () => {
   const clock = new Date('2026-12-31T16:30:00Z');
