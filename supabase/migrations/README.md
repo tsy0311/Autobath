@@ -13,6 +13,7 @@ missing booking-guard migration was added. The live history was not changed.
 | (missing) | `20261220132658_0002_booking_guard_my_bookings.sql` | `20261220132658` | `0002_booking_guard_my_bookings` |
 | `0002_shopee_catalogue_sync.sql` | `20261220141441_shopee_catalogue_sync_columns.sql` | `20261220141441` | `shopee_catalogue_sync_columns` |
 | `0003_order_stock_on_confirm.sql` | `20261225093432_0003_order_stock_on_confirm.sql` | `20261225093432` | `0003_order_stock_on_confirm` |
+| `20261225101500_0004_booking_overlap_definer.sql` | `20261225101708_0004_booking_overlap_definer.sql` | `20261225101708` | `0004_booking_overlap_definer` |
 
 - **Two migrations were called 0002.** The live `0002` is the booking guard. The repo's old `0002` was
   the Shopee sync. A comment in the `0003` file that mentions "the Shopee sync (0002)" means the latter.
