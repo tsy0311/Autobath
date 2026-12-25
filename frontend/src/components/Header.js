@@ -120,13 +120,6 @@ const Header = () => {
                 >
                   {"Gallery"}
                 </Link>
-                <Link 
-                  to="/my-bookings"
-                  className="block text-sm text-gray-700 hover:text-secondary transition-colors py-2 px-3 rounded hover:bg-white"
-                  onClick={closeMenu}
-                >
-                  {"Track Bookings"}
-                </Link>
                 <a
                   href="https://shopee.com.my/autobath_my"
                   target="_blank"

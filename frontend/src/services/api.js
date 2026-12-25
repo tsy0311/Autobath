@@ -363,10 +363,6 @@ on('GET', '/api/bookings/availability', async ({ query }) => {
     bufferTime: BUFFER_TIME,
   };
 });
-on('GET', '/api/bookings/customer/:email', async ({ params }) => {
-  const rows = must(await supabase.rpc('my_bookings', { p_email: decodeURIComponent(params.email) }), 'Failed to load bookings');
-  return { success: true, bookings: rows };
-});
 on('GET', '/api/bookings/quick/:token', async () => fail(400, 'Quick booking links are no longer supported. Please use the booking page.'));
 on('POST', '/api/bookings/quick', async () => fail(400, 'Quick booking links are no longer supported. Please use the booking page.'));
 on('POST', '/api/bookings', async ({ body }) => {

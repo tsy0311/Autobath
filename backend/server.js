@@ -172,7 +172,6 @@ app.use('/api/contact', guard([['POST', /^\/submit$/]]), contactRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/orders', guard([['POST', /^\/$/]]), orderRoutes);
 app.use('/api/bookings', guard([
-  ['GET', /^\/customer\/[^/]+$/],
   ['GET', /^\/availability$/],
   ['GET', /^\/quick\/[^/]+$/],
   ['POST', /^\/$/],

@@ -422,7 +422,7 @@ const Booking = () => {
         serviceId: selectedService?.id,
         duration
       });
-      toast.success('Booking request submitted! We will confirm shortly.');
+      toast.success('Booking request submitted! We will confirm shortly. Keep this confirmation; for changes, contact us on WhatsApp.');
       // Reset and go to step 1
       setCurrentStep(1);
       setDate('');
