@@ -3,6 +3,7 @@
 // so the routing table below maps each old route onto Supabase queries.
 // Access control lives in the database (Row Level Security), not here.
 import { supabase, PRODUCT_BUCKET, PROOF_BUCKET } from './supabase';
+import { isBookableDate } from '../utils/bookingWindow';
 
 // ---------- helpers ----------
 const fail = (status, message) => {
@@ -333,6 +334,7 @@ on('GET', '/api/product-bundles', async () => {
 on('GET', '/api/bookings/availability', async ({ query }) => {
   const { date } = query;
   if (!isoDate(date)) fail(400, 'Use YYYY-MM-DD');
+  if (!isBookableDate(date)) fail(400, 'Book from today up to 60 days ahead');
   const duration = int(query.duration, 60) || 60;
   const all = generateDailySlots(date, duration);
   if (!all.length) return { success: true, date, slots: [], closed: true, message: 'Closed on this day' };
@@ -369,6 +371,7 @@ on('POST', '/api/bookings', async ({ body }) => {
   const b = body || {};
   if (!b.name || !b.email || !b.date || !b.timeSlot) fail(400, 'name, email, date and timeSlot are required');
   if (!isoDate(b.date)) fail(400, 'Use YYYY-MM-DD');
+  if (!isBookableDate(b.date)) fail(400, 'Book from today up to 60 days ahead');
   const duration = int(b.duration, 60) || 60;
   if (!generateDailySlots(b.date, duration).includes(b.timeSlot)) fail(400, 'Outside business hours or closed');
   const { error } = await supabase.from('bookings').insert({
@@ -391,7 +394,7 @@ on('POST', '/api/bookings', async ({ body }) => {
 });
 on('GET', '/api/bookings', async () => {
   const rows = must(await supabase.from('bookings').select('*').order('date', { ascending: false }).order('time_slot', { ascending: false }), 'Failed to fetch bookings');
-  return { success: true, bookings: rows };
+  return { success: true, bookings: rows.map((b) => b.status === 'pending' && b.expires_at && Date.parse(b.expires_at) <= Date.now() ? { ...b, status: 'cancelled' } : b) };
 });
 on('PUT', '/api/bookings/:id', async ({ params, body }) => {
   const status = body?.status;
