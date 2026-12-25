@@ -86,9 +86,9 @@ test('N7: bookings have a sane duration and are throttled', async () => {
     as(db, 'anon', `insert into public.bookings (customer_name, customer_email, date, time_slot, duration_minutes) values ('B', $1, ${OPEN_DAY}, $3, $2)`, [email, dur, slot]);
   await assert.rejects(ins('a@example.com', 100000), /row-level security|check constraint/);
   await ins('b+1@example.com');
-  await ins('B@example.com', 60, '11:00');
-  await ins('b+2@example.com', 60, '12:00');
-  await assert.rejects(ins('b@example.com', 60, '13:00'), /too many bookings/);
+  await ins('B@example.com', 60, '11:30');
+  await ins('b+2@example.com', 60, '13:00');
+  await assert.rejects(ins('b@example.com', 60, '14:30'), /too many bookings/);
 });
 
 test('N7: payment proof uploads have a site-wide cap', async () => {
