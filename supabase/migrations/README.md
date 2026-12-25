@@ -1,0 +1,25 @@
+# Migrations
+
+Each filename starts with the version recorded in the live project's
+`supabase_migrations.schema_migrations`. `supabase db push` compares versions only, so files with
+these versions count as already applied. Do not rename or edit an applied migration; add a new one.
+
+On 2026-12-25 the repo files were renamed to the live versions, with their contents unchanged, and the
+missing booking-guard migration was added. The live history was not changed.
+
+| Old repo name | File now | Live version | Live name |
+| --- | --- | --- | --- |
+| `0001_init.sql` | `20261220125225_0001_init.sql` | `20261220125225` | `0001_init` |
+| (missing) | `20261220132658_0002_booking_guard_my_bookings.sql` | `20261220132658` | `0002_booking_guard_my_bookings` |
+| `0002_shopee_catalogue_sync.sql` | `20261220141441_shopee_catalogue_sync_columns.sql` | `20261220141441` | `shopee_catalogue_sync_columns` |
+| `0003_order_stock_on_confirm.sql` | `20261225093432_0003_order_stock_on_confirm.sql` | `20261225093432` | `0003_order_stock_on_confirm` |
+
+- **Two migrations were called 0002.** The live `0002` is the booking guard. The repo's old `0002` was
+  the Shopee sync. A comment in the `0003` file that mentions "the Shopee sync (0002)" means the latter.
+- **The Shopee file holds more than the live record.** The live migration only adds the `shopee_*`
+  columns to `products`. The repo file adds the same columns and also contains the catalogue data
+  updates and inserts, which the live history does not record.
+- **The booking-guard file is historical.** It is the exact SQL recorded live, including
+  `my_bookings(text)`, an email lookup that anyone could call. `0003` drops that function, so a replay
+  in order ends without it. The overlap trigger `bookings_check_overlap` is still in use.
+  Do not run this file on its own against the live project.

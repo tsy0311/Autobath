@@ -1,4 +1,4 @@
-"""Build supabase/migrations/0002_shopee_catalogue_sync.sql from the Shopee seller export handoff.
+"""Build supabase/migrations/20261220141441_shopee_catalogue_sync_columns.sql from the Shopee seller export handoff.
 
 Usage:
   python3 supabase/scripts/build_shopee_sync.py /path/to/claude-handoff/data/master-products.json
@@ -207,7 +207,7 @@ def main(path):
                 f"values ({pid}, {q(vname)}, {q(opt_imgs.get(vname.lower()))}, {adj:.2f}, {stock}, {'true' if stock > 0 else 'false'}, {n});"
             )
     out.append("commit;")
-    target = Path(__file__).resolve().parents[1] / "migrations" / "0002_shopee_catalogue_sync.sql"
+    target = Path(__file__).resolve().parents[1] / "migrations" / "20261220141441_shopee_catalogue_sync_columns.sql"
     target.write_text("\n".join(out) + "\n")
     print(f"wrote {target} ({len(LINKS)} linked, {len(NEW)} new)")
 

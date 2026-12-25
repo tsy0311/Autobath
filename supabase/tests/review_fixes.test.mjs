@@ -1,7 +1,7 @@
 // Fixes from the independent review of 668af15 (B1-B4 and the non-blocking items).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, as, ADMIN } from './db.mjs';
+import { freshDb, as, ADMIN, MIGRATIONS, OPEN_DAY } from './db.mjs';
 
 async function seed(db, { stock = 5, vstock = 3 } = {}) {
   const pid = (await db.query(`insert into public.products (name, price, stock) values ('Brush', 10, $1) returning id`, [stock])).rows[0].id;
@@ -83,7 +83,7 @@ test('N3: orders with an uploaded payment proof do not expire', async () => {
 test('N7: bookings have a sane duration and are throttled', async () => {
   const db = await freshDb();
   const ins = (email, dur = 60, slot = '10:00') =>
-    as(db, 'anon', `insert into public.bookings (customer_name, customer_email, date, time_slot, duration_minutes) values ('B', $1, current_date + 1, $3, $2)`, [email, dur, slot]);
+    as(db, 'anon', `insert into public.bookings (customer_name, customer_email, date, time_slot, duration_minutes) values ('B', $1, ${OPEN_DAY}, $3, $2)`, [email, dur, slot]);
   await assert.rejects(ins('a@example.com', 100000), /row-level security|check constraint/);
   await ins('b+1@example.com');
   await ins('B@example.com', 60, '11:00');
@@ -109,11 +109,16 @@ test('C3: visitors cannot probe the booking throttle; admins are not throttled',
   const db = await freshDb();
   await assert.rejects(as(db, 'anon', `select public.booking_allowed('a@example.com')`), /permission denied|does not exist/);
   for (let i = 0; i < 5; i++)
-    await as(db, 'authenticated', `insert into public.bookings (customer_name, customer_email, date, time_slot) values ('B', 'walkin@example.com', current_date + 1, $1)`, [`${10 + i}:00`]);
+    await as(db, 'authenticated', `insert into public.bookings (customer_name, customer_email, date, time_slot) values ('B', 'walkin@example.com', ${OPEN_DAY}, $1)`, [`${10 + 2 * i}:00`]);
 });
 
 test('My Bookings removed: no my_bookings() lookup exists for anyone', async () => {
+  // the applied history creates the lookup, so check that replaying it in order ends without one
+  const at = (name) => MIGRATIONS.findIndex((f) => f.endsWith(name));
+  assert.ok(at('_0002_booking_guard_my_bookings.sql') >= 0);
+  assert.ok(at('_0002_booking_guard_my_bookings.sql') < at('_0003_order_stock_on_confirm.sql'));
   const db = await freshDb();
+  assert.equal((await db.query(`select count(*)::int as n from pg_proc where proname = 'my_bookings'`)).rows[0].n, 0);
   await assert.rejects(as(db, 'anon', `select * from public.my_bookings('a@example.com')`), /does not exist/);
   await assert.rejects(as(db, 'authenticated', `select * from public.my_bookings(null)`), /does not exist/);
 });

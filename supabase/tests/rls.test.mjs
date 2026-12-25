@@ -2,7 +2,7 @@
 // customer, order, payment or message data.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, as } from './db.mjs';
+import { freshDb, as, OPEN_DAY } from './db.mjs';
 
 test('row level security is on for every public table', async () => {
   const db = await freshDb();
@@ -17,7 +17,7 @@ test('visitors read nothing private', async () => {
   const db = await freshDb();
   await db.exec(`
     insert into public.customers (name, email) values ('C', 'c@example.com');
-    insert into public.bookings (customer_name, customer_email, date, time_slot) values ('B', 'b@example.com', current_date, '10:00');
+    insert into public.bookings (customer_name, customer_email, date, time_slot) values ('B', 'b@example.com', ${OPEN_DAY}, '10:00');
     insert into public.contact_messages (name, email, message) values ('M', 'm@example.com', 'hi');
     insert into public.orders (customer_name, customer_email, total_amount) values ('O', 'o@example.com', 1);
     insert into public.reviews (customer_name, customer_email, rating) values ('R', 'r@example.com', 5);
