@@ -1,6 +1,7 @@
 // Local-only Postgres (PGlite, WASM) with minimal Supabase stubs, for testing Autobath migrations.
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -39,7 +40,7 @@ export function migration(name) {
 }
 
 export async function freshDb({ upTo = Infinity } = {}) {
-  const db = new PGlite({ extensions: { pgcrypto } });
+  const db = new PGlite({ extensions: { pgcrypto, btree_gist } });
   await db.exec(PRELUDE);
   for (const [i, f] of MIGRATIONS.entries()) {
     if (i + 1 > upTo) break;

@@ -21,5 +21,6 @@ missing booking-guard migration was added. The live history was not changed.
   updates and inserts, which the live history does not record.
 - **The booking-guard file is historical.** It is the exact SQL recorded live, including
   `my_bookings(text)`, an email lookup that anyone could call. `0003` drops that function, so a replay
-  in order ends without it. The overlap trigger `bookings_check_overlap` is still in use.
+  in order ends without it. The overlap trigger `bookings_check_overlap` is still in use, but
+  `0004_booking_overlap_definer` replaces its function (visitors could double-book with the old one).
   Do not run this file on its own against the live project.
