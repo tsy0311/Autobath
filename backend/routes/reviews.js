@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../database/init');
+const { publicReview } = require('./publicReview');
 
 // Get all reviews
 router.get('/', (req, res) => {
@@ -136,11 +137,8 @@ router.get('/service/:serviceId', (req, res) => {
       });
     }
 
-    // Parse JSON fields
-    const reviews = rows.map(review => ({
-      ...review,
-      photos: JSON.parse(review.photos || '[]')
-    }));
+    // Public endpoint: do not expose the full stored reviewer name or private fields.
+    const reviews = rows.map(publicReview);
 
     // Get review statistics
     const statsQuery = `
