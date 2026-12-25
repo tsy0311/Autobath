@@ -3,7 +3,7 @@
 // Example: AUTOBATH_TEST_PG_URL=postgres://postgres@127.0.0.1:5432/autobath_test npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PRELUDE, migration } from './db.mjs';
+import { MIGRATIONS, PRELUDE, migration } from './db.mjs';
 
 const url = process.env.AUTOBATH_TEST_PG_URL;
 
@@ -12,7 +12,7 @@ test('two admins confirming orders for the last unit at once: exactly one wins, 
   const pool = new pg.Pool({ connectionString: url, max: 4 });
   try {
     await pool.query(PRELUDE);
-    for (const f of ['0001_init.sql', '0002_shopee_catalogue_sync.sql', '0003_order_stock_on_confirm.sql']) await pool.query(migration(f));
+    for (const f of MIGRATIONS) await pool.query(migration(f));
     const pid = (await pool.query(`insert into public.products (name, price, stock) values ('Last', 10, 1) returning id`)).rows[0].id;
     const mk = async (email) =>
       (await pool.query(`select public.create_order('A', $1, null, 'tng', null, null, 'collection', null, $2::jsonb) as r`,

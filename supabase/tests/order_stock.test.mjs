@@ -155,7 +155,7 @@ test('visitors cannot expire orders, change orders or read them', async () => {
 });
 
 test('existing orders: the old checkout already took their stock, so confirm takes none and cancel returns it', async () => {
-  const db = await freshDb({ upTo: 2 });
+  const db = await freshDb({ upTo: 3 });
   const { pid } = await seed(db);
   const mk = (status) =>
     as(db, 'anon', `select public.create_order('Ann', $1, null, 'tng', null, null, 'collection', null, $2::jsonb) as r`, [
@@ -168,7 +168,7 @@ test('existing orders: the old checkout already took their stock, so confirm tak
   const ids = { pending: await mk('pending'), processing: await mk('processing'), cancelled: await mk('cancelled') };
   assert.equal((await stock(db, pid)).stock, 2); // the old checkout took stock for all three
   const { migration } = await import('./db.mjs');
-  await db.exec(migration('0003_order_stock_on_confirm.sql'));
+  await db.exec(migration('20261225093432_0003_order_stock_on_confirm.sql'));
   const rows = await db.query('select id, stock_taken from public.orders');
   const res = Object.fromEntries(rows.rows.map((r) => [r.id, r.stock_taken]));
   assert.deepEqual(res, { [ids.pending]: true, [ids.processing]: true, [ids.cancelled]: false });

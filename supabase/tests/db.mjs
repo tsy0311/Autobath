@@ -1,11 +1,14 @@
 // Local-only Postgres (PGlite, WASM) with minimal Supabase stubs, for testing Autobath migrations.
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const REPO = new URL('../..', import.meta.url).pathname;
 export const ADMIN = '00000000-0000-0000-0000-00000000a001';
+
+// SQL for the next day the shop takes bookings: tomorrow, or the day after if that is a Tuesday (closed).
+export const OPEN_DAY = `(current_date + case when extract(dow from current_date + 1) = 2 then 2 else 1 end)`;
 
 export const PRELUDE = `
 create extension if not exists pgcrypto;
@@ -28,6 +31,9 @@ alter default privileges in schema public grant all on sequences to anon, authen
 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
 `;
 
+// Every migration, in the order `supabase db push` replays them (by version prefix).
+export const MIGRATIONS = readdirSync(join(REPO, 'supabase/migrations')).filter((f) => f.endsWith('.sql')).sort();
+
 export function migration(name) {
   return readFileSync(join(REPO, 'supabase/migrations', name), 'utf8');
 }
@@ -35,8 +41,7 @@ export function migration(name) {
 export async function freshDb({ upTo = Infinity } = {}) {
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(PRELUDE);
-  const files = ['0001_init.sql', '0002_shopee_catalogue_sync.sql', '0003_order_stock_on_confirm.sql'];
-  for (const [i, f] of files.entries()) {
+  for (const [i, f] of MIGRATIONS.entries()) {
     if (i + 1 > upTo) break;
     await db.exec(migration(f));
   }
