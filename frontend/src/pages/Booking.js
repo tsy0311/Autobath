@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { FaClock, FaCheck, FaCalendarAlt } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import api from '../services/api';
+import { isBookableDate } from '../utils/bookingWindow';
 
 const steps = [
   { id: 1, title: 'Select Service' },
@@ -55,10 +56,6 @@ const Booking = () => {
     return `${y}-${m}-${day}`;
   };
 
-  const today = new Date();
-  today.setHours(0,0,0,0);
-
-  const isSameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
   const buildCalendarDays = (monthStart) => {
     // monthStart is set to the 1st of the month
@@ -80,7 +77,7 @@ const Booking = () => {
 
   const handleSelectCalendarDate = (d) => {
     if (!d) return;
-    if (d < today) return; // disallow past dates
+    if (!isBookableDate(formatYYYYMMDD(d))) return;
     setDate(formatYYYYMMDD(d));
     setIsCalendarOpen(false);
   };
@@ -403,6 +400,7 @@ const Booking = () => {
 
   const handleSubmit = async () => {
     if (submitting) return;
+    if (!isBookableDate(date)) { toast.error('Select a date within 60 days.'); return; }
     setSubmitting(true);
     try {
       const serviceName = selectedPackage?.name || selectedService?.name;
@@ -422,7 +420,7 @@ const Booking = () => {
         serviceId: selectedService?.id,
         duration
       });
-      toast.success('Booking request submitted! We will confirm shortly. Keep this confirmation; for changes, contact us on WhatsApp.');
+      toast.success('Booking request submitted! Pending requests hold your slot for up to 24 hours or until the appointment starts. Keep this confirmation; for changes, contact us on WhatsApp.');
       // Reset and go to step 1
       setCurrentStep(1);
       setDate('');
@@ -883,7 +881,7 @@ const Booking = () => {
                   
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="form-group">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Select date</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Select date (up to 60 days ahead)</label>
                       <button
                         type="button"
                         onClick={openDatePicker}
@@ -931,8 +929,8 @@ const Booking = () => {
                           <div className="grid grid-cols-7 gap-1">
                             {buildCalendarDays(calendarMonth).map((d, idx) => {
                               if (!d) return <div key={idx} className="h-10" />;
-                              const disabled = d < today;
-                              const selected = date && isSameDay(d, new Date(date));
+                              const disabled = !isBookableDate(formatYYYYMMDD(d));
+                              const selected = date === formatYYYYMMDD(d);
                               return (
                                 <button
                                   key={idx}

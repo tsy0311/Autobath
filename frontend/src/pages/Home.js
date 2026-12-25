@@ -1,3 +1,8 @@
+import homeImage0 from '../img/professional-car-detailing.jpg';
+import homeImage1 from '../img/g63.jpg';
+import homeImage2 from '../img/mers.jpeg';
+import homeImage3 from '../img/shop.jpg';
+import homeImage4 from '../img/autobathCafe.PNG';
 
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
@@ -35,7 +40,7 @@ const Home = () => {
       <section className="relative min-h-[70vh] sm:min-h-[80vh] md:min-h-[90vh] flex flex-col items-center justify-center text-white text-center overflow-hidden">
         <div className="absolute inset-0 z-0">
           <img 
-            src={require('../img/professional-car-detailing.jpg')} 
+            src={homeImage0}
             alt="Professional car detailing service"
             loading="eager"
             className="w-full h-full object-cover"
@@ -349,7 +354,7 @@ const Home = () => {
             >
               <div className="relative w-full h-64 bg-gray-100 overflow-hidden">
                 <img loading="lazy" decoding="async"
-                  src={require('../img/g63.jpg')}
+                  src={homeImage1}
                   alt="AUTOBATH car detailing reel"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
@@ -367,7 +372,7 @@ const Home = () => {
             >
               <div className="relative w-full h-64 bg-gray-100 overflow-hidden">
                 <img loading="lazy" decoding="async"
-                  src={require('../img/mers.jpeg')}
+                  src={homeImage2}
                   alt="AUTOBATH premium detailing reel"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
@@ -385,7 +390,7 @@ const Home = () => {
             >
               <div className="relative w-full h-64 bg-gray-100 overflow-hidden">
                 <img loading="lazy" decoding="async"
-                  src={require('../img/shop.jpg')}
+                  src={homeImage3}
                   alt="AUTOBATH ceramic coating reel"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
@@ -414,7 +419,7 @@ const Home = () => {
           <div className="h-56 w-full mb-16 flex items-center justify-center" style={{ backgroundColor: '#222222' }}>
             {/* Logo centered in the bar */}
             <img loading="lazy" decoding="async" 
-              src={require('../img/autobathCafe.PNG')} 
+              src={homeImage4}
               alt="AUTOBATH Cafe Logo" 
               className="h-56 w-auto"
               onError={(e) => {

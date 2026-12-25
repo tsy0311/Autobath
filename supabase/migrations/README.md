@@ -25,3 +25,27 @@ missing booking-guard migration was added. The live history was not changed.
   in order ends without it. The overlap trigger `bookings_check_overlap` is still in use, but
   `0004_booking_overlap_definer` replaces its function (visitors could double-book with the old one).
   Do not run this file on its own against the live project.
+
+## 0005 draft — booking hold expiry, visitor throttles
+
+Public pending bookings created after deployment reserve the bay for the lesser of 24 hours and
+time remaining until the appointment begins (Kuala Lumpur time). Public dates are today through
+today + 60 calendar days inclusive. Requests cannot supply their own creation or expiry timestamp.
+Confirmed/completed bookings retain normal overlap behaviour. Existing pending rows are not changed
+by this migration; reconcile them individually with the owner. The calendar omits newly expired
+holds immediately; a subsequent booking attempt materializes expired holds as cancelled under the
+same date lock before testing the exclusion constraint. A service-only `expire_booking_holds()`
+RPC can perform periodic cleanup after separately approved scheduling. Expired rows are retained.
+Admin list displays expired pending holds as cancelled even before materialization.
+
+Contact messages and reviews each have a three-per-normalized-mailbox/hour, thirty-sitewide/ten-
+minute limit on visitor submissions, with server-owned creation timestamps. No new access grants.
+If the managed `rls_auto_enable()` procedure exists, visitor EXECUTE is revoked without removing
+the function or event trigger. Verify its signature and owner before applying.
+
+Before applying: owner backup, check existing pending bookings, check actual function definitions
+and ensure browser production build runs updated UI. Apply and verify only with owner authorization;
+do not schedule cleanup without approval. Reverting the migration requires restoring previous
+booking trigger/policy and booked_slots definitions, dropping expiry guard/columns and throttle
+functions/triggers/indexes. Already cancelled rows must be reviewed individually, never blindly
+restored. No order or stock migration is involved.
