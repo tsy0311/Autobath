@@ -5,6 +5,7 @@ import { isBookableDate } from '../utils/bookingWindow';
 import { createBookingSubmitter, dbServiceId, getBookingAdapter, isMockMode } from '../services/bookingAdapter';
 import BookingConfirmation from '../components/BookingConfirmation';
 import { clearConfirmation, loadConfirmation, saveConfirmation } from '../utils/confirmationStore';
+import { WHATSAPP_URL } from '../constants/shop';
 
 // Cards are divs with headings inside, so they cannot be <button>; this makes them
 // operable by keyboard and announced as toggle buttons.
@@ -32,14 +33,18 @@ const Booking = () => {
   const adapter = getBookingAdapter();
   const submitter = useRef(null);
   if (!submitter.current) submitter.current = createBookingSubmitter(adapter);
-  // Durable result of the last submit; replaces the old transient success toast.
-  const [outcome, setOutcome] = useState(() => loadConfirmation());
+  // Mock mode only: result of the last submit. Live has no reference, expiry or status to show yet (A1/A2).
+  const [outcome, setOutcome] = useState(() => (isMockMode() ? loadConfirmation() : null));
+  // Live only: a request got no answer. The server ignores the idempotency key, so do not send another.
+  const [unanswered, setUnanswered] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [date, setDate] = useState('');
   const [availableSlots, setAvailableSlots] = useState([]);
   const [existingBookings, setExistingBookings] = useState([]);
   const [bufferTime, setBufferTime] = useState(15);
   const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsError, setSlotsError] = useState(false);
+  const [slotsRefresh, setSlotsRefresh] = useState(0); // bump to reload availability with the same constraints
   const [slot, setSlot] = useState('');
 
   // Service selection
@@ -160,16 +165,19 @@ const Booking = () => {
   }, [packages, services]);
 
 
-  // Load available slots when date changes
+  // Load available slots when date changes. Old options are dropped first, so a failed load never leaves them selectable.
   useEffect(() => {
+    let stale = false;
+    setAvailableSlots([]);
+    setExistingBookings([]);
+    setSlotsError(false);
+    setSlot('');
     if (!date || (!selectedPackage && !selectedService)) {
-      setAvailableSlots([]);
-      setSlot('');
+      setSlotsLoading(false);
       return;
     }
     
     setSlotsLoading(true);
-    setSlot('');
     
     // Calculate estimated duration
     const duration = selectedPackage?.duration_minutes || selectedService?.duration_minutes || 60;
@@ -181,6 +189,7 @@ const Booking = () => {
     adapter
       .getAvailability({ date, duration, requiresDaytime })
       .then((data) => {
+        if (stale) return;
         let slots = data?.slots || [];
         
         // Filter slots for daytime services (coating/polish)
@@ -221,9 +230,14 @@ const Booking = () => {
           toast.info(`Daytime booking required for ${serviceName}. Service must complete before shop closing (1am).`);
         }
       })
-      .catch(() => toast.error('Failed to load availability'))
-      .finally(() => setSlotsLoading(false));
-  }, [date, selectedPackage, selectedService]);
+      .catch(() => {
+        if (stale) return;
+        setSlotsError(true);
+        toast.error('Failed to load availability');
+      })
+      .finally(() => { if (!stale) setSlotsLoading(false); });
+    return () => { stale = true; };
+  }, [date, selectedPackage, selectedService, slotsRefresh]);
 
   const canProceedStep1 = selectedPackage || !!selectedService; // Packages or individual services
   const canProceedStep2 = date && slot;
@@ -413,6 +427,7 @@ const Booking = () => {
   const resetWizard = () => {
     clearConfirmation();
     setOutcome(null);
+    submitter.current = null; // a new booking is a new intent: never replay the previous result
     setCurrentStep(1);
     setDate('');
     setSlot('');
@@ -426,43 +441,47 @@ const Booking = () => {
   };
 
   const handleSubmit = async () => {
-    if (submitting) return;
+    if (submitting || unanswered || !slot) return;
     if (!isBookableDate(date)) { toast.error('Select a date within 60 days.'); return; }
     setSubmitting(true);
-    const serviceName = selectedPackage?.name || selectedService?.name;
-    const duration = selectedPackage?.duration_minutes || selectedService?.duration_minutes || 60;
-    const result = await submitter.current.submit({
-      name,
-      email,
-      phone,
-      service: serviceName,
-      date,
-      timeSlot: slot,
-      notes,
-      vehicleType,
-      serviceType,
-      packageId: selectedPackage?.id,
-      serviceId: dbServiceId(selectedService?.id),
-      duration
-    });
-    setSubmitting(false);
-    if (result.ok) {
-      const record = { ...result, service: serviceName, date, timeSlot: slot };
-      saveConfirmation(record);
-      setOutcome(record);
-      return;
+    try {
+      const serviceName = selectedPackage?.name || selectedService?.name;
+      const duration = selectedPackage?.duration_minutes || selectedService?.duration_minutes || 60;
+      const result = await submitter.current.submit({
+        name,
+        email,
+        phone,
+        service: serviceName,
+        date,
+        timeSlot: slot,
+        notes,
+        vehicleType,
+        serviceType,
+        packageId: selectedPackage?.id,
+        serviceId: dbServiceId(selectedService?.id),
+        duration
+      });
+      if (result.kind === 'conflict') {
+        toast.error(result.message || 'That slot conflicts with another booking.', { autoClose: 5000 });
+        setOutcome(null);
+        setSlot('');
+        setSlotsRefresh((n) => n + 1);
+        setCurrentStep(2);
+      } else if (isMockMode()) {
+        const record = result.ok ? { ...result, service: serviceName, date, timeSlot: slot } : result;
+        if (result.ok) saveConfirmation(record);
+        setOutcome(record); // a failure keeps the details for Retry or Edit
+      } else if (result.ok) {
+        toast.success('Booking request submitted! Pending requests hold your slot for up to 24 hours or until the appointment starts. Keep this confirmation; for changes, contact us on WhatsApp.');
+        resetWizard();
+      } else if (result.kind === 'network') {
+        setUnanswered(true);
+      } else {
+        toast.error(`Booking failed: ${result.message}`);
+      }
+    } finally {
+      setSubmitting(false);
     }
-    if (result.kind === 'conflict') {
-      toast.error(result.message || 'That slot conflicts with another booking.', { autoClose: 5000 });
-      try {
-        const data = await adapter.getAvailability({ date, duration });
-        setAvailableSlots(data?.slots || []);
-        setExistingBookings(data?.existingBookings || []);
-      } catch (_) {}
-      setCurrentStep(2);
-      return;
-    }
-    setOutcome(result); // failed: shown with Retry, details are kept
   };
 
   if (loading) {
@@ -492,7 +511,7 @@ const Booking = () => {
           </div>
 
           <div className="bg-white rounded-2xl shadow-2xl p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto">
-            {outcome ? (
+            {isMockMode() && outcome ? (
               <BookingConfirmation
                 record={outcome}
                 retrying={submitting}
@@ -1067,6 +1086,11 @@ const Booking = () => {
                     )}
                     {slotsLoading ? (
                       <p className="text-gray-500 text-center py-4">Loading slots...</p>
+                    ) : slotsError ? (
+                      <div role="alert" className="bg-red-50 border-2 border-red-200 rounded-xl p-6 text-center">
+                        <p className="text-red-800 mb-4">We could not load the available times.</p>
+                        <button type="button" className="btn btn-outline" onClick={() => setSlotsRefresh((n) => n + 1)}>Try again</button>
+                      </div>
                     ) : date ? (
                       availableSlots.length > 0 ? (
                         <div role="group" aria-labelledby="slots-label" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
@@ -1255,9 +1279,19 @@ const Booking = () => {
                   </div>
                 </div>
 
+                {unanswered && (
+                  <div role="alert" className="bg-red-50 border-2 border-red-200 rounded-xl p-4 text-left">
+                    <p className="font-semibold text-red-800">We could not confirm your booking</p>
+                    <p className="text-sm text-gray-700 mt-2">
+                      We did not get an answer from the server, so your request may or may not have been received. To avoid booking twice, please check with us on{' '}
+                      <a className="underline" href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer">WhatsApp</a> before booking again.
+                    </p>
+                  </div>
+                )}
+
                 <div className="flex flex-col sm:flex-row justify-between gap-3 sm:gap-0 mt-6 sm:mt-8">
                   <button className="btn btn-outline order-2 sm:order-1" onClick={goBack}>Back</button>
-                  <button className="btn order-1 sm:order-2" onClick={handleSubmit} disabled={submitting}>
+                  <button className="btn order-1 sm:order-2" onClick={handleSubmit} disabled={submitting || unanswered}>
                     {submitting ? 'Submitting...' : 'Confirm Booking'}
                   </button>
                 </div>

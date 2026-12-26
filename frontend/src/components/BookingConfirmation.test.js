@@ -16,12 +16,6 @@ test('held: shows reference, status, expiry and a polite live region', () => {
   expect(out).toContain('role="status"');
 });
 
-test('held with no server expiry says up to 24 hours instead of inventing a time', () => {
-  const out = html({ ...held, reference: null, expiresAt: null });
-  expect(out).toContain('Not issued yet');
-  expect(out).toContain('Up to 24 hours');
-});
-
 test('a held record past expiry renders as expired with a rebook action', () => {
   const out = html({ ...held, expiresAt: '2027-01-10T01:00:00.000Z' });
   expect(out).toContain('Status: Expired');
@@ -33,15 +27,26 @@ test('confirmed has no expiry warning and no rebook text', () => {
   const out = html({ ...held, status: 'confirmed' });
   expect(out).toContain('Status: Confirmed');
   expect(out).not.toContain('Book again');
+  expect(out).not.toContain('Hold expire');
 });
 
-test('failed (network): alert role, retry and edit buttons, no reference', () => {
-  const out = html({ ok: false, status: 'failed', kind: 'network', message: 'Could not reach the server.' });
+test('unknown outcome (network): never says "not sent", offers only the safe retry', () => {
+  const out = html({ ok: false, status: 'failed', kind: 'network', message: 'No answer from the server.' });
   expect(out).toContain('role="alert"');
-  expect(out).toContain('Status: Failed');
+  expect(out).toContain('We could not confirm your booking');
+  expect(out).toContain('Status: Unknown');
+  expect(out).not.toContain('not sent');
   expect(out).toContain('>Retry<');
-  expect(out).toContain('Edit details');
+  expect(out).not.toContain('Edit details');
   expect(out).not.toContain('Booking reference');
+});
+
+test('definite rejection: says not accepted and offers edit, not an identical retry', () => {
+  const out = html({ ok: false, status: 'failed', kind: 'rejected', message: 'Closed on Tuesdays' });
+  expect(out).toContain('Your booking was not accepted');
+  expect(out).toContain('Closed on Tuesdays');
+  expect(out).toContain('Edit details');
+  expect(out).not.toContain('>Retry<');
 });
 
 test('retry button is disabled while retrying', () => {

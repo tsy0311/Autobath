@@ -22,9 +22,10 @@ describe('resolveStatus', () => {
     expect(resolveStatus(held, NOW)).toBe('held');
     expect(resolveStatus(held, NOW + 1000)).toBe('expired');
   });
-  test('confirmed never expires; held without expiry never expires client-side', () => {
+  test('confirmed never expires; a hold without a readable expiry is never claimed as held', () => {
     expect(resolveStatus({ status: 'confirmed', expiresAt: held.expiresAt }, NOW + 1e9)).toBe('confirmed');
-    expect(resolveStatus({ status: 'held', expiresAt: null }, NOW + 1e9)).toBe('held');
+    expect(resolveStatus({ status: 'held', expiresAt: null }, NOW)).toBe('expired');
+    expect(resolveStatus({ status: 'held', expiresAt: 'soon' }, NOW)).toBe('expired');
   });
 });
 
@@ -39,6 +40,21 @@ describe('classifyError', () => {
   test('409 = conflict, other statuses = rejected with the server message', () => {
     expect(classifyError({ response: { status: 409, data: { message: 'slot' } } }).kind).toBe('conflict');
     expect(classifyError({ response: { status: 400, data: { message: 'bad' } } })).toEqual({ kind: 'rejected', message: 'bad' });
+  });
+  test('an explicit status wins over network-like wording', () => {
+    const withStatus = (status, message) => ({ response: { status, data: { message } } });
+    expect(classifyError(withStatus(403, 'Network access denied')).kind).toBe('rejected');
+    expect(classifyError(withStatus(403, 'TypeError: Failed to fetch')).kind).toBe('rejected');
+    expect(classifyError(withStatus(409, 'Failed to fetch slot: network busy')).kind).toBe('conflict');
+    expect(classifyError(withStatus(400, 'Unknown network in address')).kind).toBe('rejected');
+  });
+  test.each([
+    'TypeError: Failed to fetch',
+    'TypeError: NetworkError when attempting to fetch resource.',
+    'TypeError: Load failed',
+    'AbortError: signal is aborted without reason',
+  ])('wrapped transport failure "%s" = network', (message) => {
+    expect(classifyError({ response: { status: 400, data: { message } } }).kind).toBe('network');
   });
 });
 
@@ -109,13 +125,86 @@ describe('mock adapter + submitter', () => {
   });
 });
 
+describe('overlapping submits with different payloads', () => {
+  const other = { ...payload, timeSlot: '16:30' };
+  const deferredAdapter = () => {
+    const calls = [];
+    return {
+      calls,
+      submitBooking: (p, key) => new Promise((resolve, reject) => calls.push({ key, reject, ok: () => resolve({ reference: p.timeSlot }) })),
+    };
+  };
+
+  test.each([['A first', [0, 1]], ['B first', [1, 0]]])('%s: each payload gets its own result and one request', async (_, order) => {
+    const adapter = deferredAdapter();
+    const s = createBookingSubmitter(adapter);
+    const a = s.submit(payload);
+    const b = s.submit(other);
+    await Promise.resolve();
+    adapter.calls[order[0]].ok();
+    await [a, b][order[0]];
+    const againA = s.submit(payload);
+    const againB = s.submit(other);
+    await Promise.resolve();
+    expect(adapter.calls).toHaveLength(2);
+    adapter.calls[order[1]].ok();
+    expect((await a).reference).toBe('14:00');
+    expect((await againA).reference).toBe('14:00');
+    expect((await b).reference).toBe('16:30');
+    expect((await againB).reference).toBe('16:30');
+    expect(adapter.calls[0].key).not.toBe(adapter.calls[1].key);
+  });
+
+  test('going back to an earlier payload after its failure reuses its key', async () => {
+    const adapter = deferredAdapter();
+    const s = createBookingSubmitter(adapter);
+    const a = s.submit(payload);
+    await Promise.resolve();
+    adapter.calls[0].reject(new Error('dropped'));
+    await a;
+    s.submit(other);
+    s.submit(payload);
+    await Promise.resolve();
+    expect(adapter.calls[2].key).toBe(adapter.calls[0].key);
+  });
+});
+
+test('an adapter that throws synchronously becomes a failed outcome and can be retried', async () => {
+  const submitBooking = vi.fn().mockImplementationOnce(() => { throw new Error('boom'); }).mockResolvedValueOnce({ reference: 'R' });
+  const s = createBookingSubmitter({ submitBooking });
+  expect(await s.submit(payload)).toMatchObject({ ok: false, status: 'failed' });
+  expect(await s.submit(payload)).toMatchObject({ ok: true, reference: 'R' });
+});
+
+describe('mock slot release', () => {
+  test('an expired hold frees its slot for availability and for a new booking', async () => {
+    let t = NOW;
+    const adapter = createMockBookingAdapter({ now: () => t });
+    await adapter.submitBooking(payload, 'k1');
+    const slots = async () => (await adapter.getAvailability({ date: payload.date, duration: 60 })).slots;
+    expect(await slots()).not.toContain('14:00');
+    t += 25 * 3600e3;
+    expect(await slots()).toContain('14:00');
+    expect(await adapter.submitBooking(payload, 'k2')).toMatchObject({ reference: 'MOCK-0002', status: 'held' });
+    expect(await slots()).not.toContain('14:00');
+  });
+
+  test('conflictTimes simulates another customer taking the slot first', async () => {
+    const adapter = createMockBookingAdapter({ now: () => NOW, failTimes: 1, conflictTimes: 1 });
+    const s = createBookingSubmitter(adapter);
+    expect((await s.submit(payload)).kind).toBe('network');
+    expect((await s.submit(payload)).kind).toBe('conflict');
+    expect((await adapter.getAvailability({ date: payload.date, duration: 60 })).slots).not.toContain('14:00');
+  });
+});
+
 describe('live adapter', () => {
-  test('wraps api.post, issues no reference or expiry (server work), maps a network error', async () => {
+  test('acknowledges only: claims no hold, reference or expiry; maps a network error', async () => {
     const post = vi.fn().mockResolvedValueOnce({ data: { success: true } });
     const live = createLiveBookingAdapter({ get: vi.fn(), post }, () => NOW);
     const out = await createBookingSubmitter(live).submit(payload);
     expect(post).toHaveBeenCalledWith('/api/bookings', payload);
-    expect(out).toMatchObject({ ok: true, reference: null, expiresAt: null, status: 'held' });
+    expect(out).toEqual({ ok: true });
 
     const down = createLiveBookingAdapter({ get: vi.fn(), post: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')) });
     expect(await createBookingSubmitter(down).submit(payload)).toMatchObject({ ok: false, kind: 'network' });
