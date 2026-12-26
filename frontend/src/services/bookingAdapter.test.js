@@ -33,10 +33,6 @@ describe('classifyError', () => {
   test('no response = network (outcome unknown)', () => {
     expect(classifyError(new Error('x')).kind).toBe('network');
   });
-  test('supabase dropped connection arrives as a 400 "Failed to fetch"', () => {
-    const err = Object.assign(new Error('TypeError: Failed to fetch'), { response: { status: 400, data: {} } });
-    expect(classifyError(err).kind).toBe('network');
-  });
   test('409 = conflict, other statuses = rejected with the server message', () => {
     expect(classifyError({ response: { status: 409, data: { message: 'slot' } } }).kind).toBe('conflict');
     expect(classifyError({ response: { status: 400, data: { message: 'bad' } } })).toEqual({ kind: 'rejected', message: 'bad' });
@@ -47,14 +43,6 @@ describe('classifyError', () => {
     expect(classifyError(withStatus(403, 'TypeError: Failed to fetch')).kind).toBe('rejected');
     expect(classifyError(withStatus(409, 'Failed to fetch slot: network busy')).kind).toBe('conflict');
     expect(classifyError(withStatus(400, 'Unknown network in address')).kind).toBe('rejected');
-  });
-  test.each([
-    'TypeError: Failed to fetch',
-    'TypeError: NetworkError when attempting to fetch resource.',
-    'TypeError: Load failed',
-    'AbortError: signal is aborted without reason',
-  ])('wrapped transport failure "%s" = network', (message) => {
-    expect(classifyError({ response: { status: 400, data: { message } } }).kind).toBe('network');
   });
 });
 

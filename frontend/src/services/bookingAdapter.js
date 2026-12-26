@@ -64,16 +64,12 @@ export function createBookingSubmitter(adapter, makeKey = newIdempotencyKey) {
   };
 }
 
-// supabase-js reports a dropped connection as "<ErrorName>: <browser text>", which api.js turns into a 400.
-const TRANSPORT_FAILURE =
-  /^(AbortError:|(\w*Error: )?(Failed to fetch|fetch failed|Load failed|NetworkError when attempting to fetch|The network connection was lost|The Internet connection appears to be offline))/i;
-
-// network: outcome unknown, retry is allowed; conflict: slot taken, pick another; rejected: server said no.
+// network: outcome unknown (api.js throws it without a response), retry is allowed; conflict: slot taken, pick another; rejected: server said no.
 export function classifyError(err) {
   const status = err?.response?.status;
   if (err?.kind) return { kind: err.kind, message: err.message };
   const message = err?.response?.data?.message || err?.message || 'Booking was not accepted';
-  if (!status || (status === 400 && TRANSPORT_FAILURE.test(message))) {
+  if (!status) {
     return { kind: 'network', message: 'We did not get an answer from the server. Your request may or may not have been received.' };
   }
   return { kind: status === 409 ? 'conflict' : 'rejected', message };

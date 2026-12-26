@@ -13,7 +13,7 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
 const hitsOutside = [];
 
-// inserts: one entry per expected POST: 'ok' | 'conflict' | 'drop' | 'reject'
+// inserts: one entry per expected POST: 'ok' | 'conflict' | 'drop' | 'reject' | 'gateway'
 async function openReview(inserts) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
@@ -36,6 +36,7 @@ async function openReview(inserts) {
       const step = inserts[api.posts];
       api.posts += 1;
       if (step === 'drop') return route.abort('connectionreset');
+      if (step === 'gateway') return route.fulfill({ status: 504, json: { message: 'Upstream response timed out' } });
       if (step === 'conflict') return route.fulfill({ status: 400, json: { code: 'P0001', message: 'Time slot not available' } });
       if (step === 'reject') return route.fulfill({ status: 400, json: { code: 'P0001', message: 'Closed on Tuesdays' } });
       return route.fulfill({ status: 201, body: '' });
@@ -120,6 +121,26 @@ await Promise.all([
     check('no answer: never claims it was not sent', (await page.getByText('not sent').count()) === 0);
     check('no answer: no Retry, Confirm is disabled', (await page.getByRole('button', { name: 'Retry' }).count()) === 0 && (await confirm(page).isDisabled({ timeout: 1000 }).catch(() => false)));
     check('no answer: one insert only', api.posts === 1);
+    await page.context().close();
+  }),
+
+  section('gateway timeout', async () => {
+    // ---- 504: the insert may have committed, so it is unknown and a changed slot cannot be sent either ----
+    const { page, api } = await openReview(['gateway', 'ok']);
+    const alert = page.getByRole('alert').filter({ hasText: 'We could not confirm your booking' });
+    await confirm(page).click();
+    check('gateway timeout: outcome reported as unknown', await seen(alert));
+    check('gateway timeout: never claims the booking failed', (await page.getByText('Booking failed').count()) === 0);
+    check('gateway timeout: Confirm is disabled', await confirm(page).isDisabled({ timeout: 1000 }).catch(() => false));
+    const back = page.getByRole('button', { name: 'Back', exact: true });
+    await back.click();
+    await back.click();
+    await page.getByRole('button', { name: '16:30', exact: true }).click();
+    await next(page).click();
+    await next(page).click();
+    check('gateway timeout: still blocked with another slot', (await seen(alert)) && (await confirm(page).isDisabled({ timeout: 1000 }).catch(() => false)));
+    await confirm(page).click({ force: true, timeout: 1000 }).catch(() => {});
+    check('gateway timeout: one insert only', api.posts === 1);
     await page.context().close();
   }),
 
