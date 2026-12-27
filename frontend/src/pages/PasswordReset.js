@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useAuth } from '../context/AuthContext';
 import { LINK_UNCHECKED, MIN_PASSWORD, NO_CONNECTION, NO_LINK, openRecovery, requestReset, setNewPassword, takeRecoveryLink } from '../services/passwordReset';
 
 // Taken once, as the app loads, so the tokens leave the address bar before anything renders.
+// The page takes it over when it opens, so leaving the page drops the tokens and Back cannot reopen the form.
 let fromLink = typeof window === 'undefined' ? null : takeRecoveryLink(window.location, window.history);
-let opening = null; // shared by StrictMode's double effect
 
 const input = 'block w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent';
 const button = 'w-full py-3 px-4 rounded-lg shadow-lg text-lg font-semibold text-white bg-gradient-to-r from-secondary to-secondary-dark disabled:opacity-50 disabled:cursor-not-allowed';
@@ -61,7 +61,9 @@ export const ForgotPassword = () => {
 };
 
 export const ResetPassword = ({ recovery = fromLink }) => {
-  const [state, setState] = useState(() => (recovery?.tokens ? { checking: true } : { error: recovery?.error || NO_LINK }));
+  const [link, setLink] = useState(() => recovery);
+  const opening = useRef(null); // shared by StrictMode's double effect
+  const [state, setState] = useState(() => (link?.tokens ? { checking: true } : { error: link?.error || NO_LINK }));
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [message, setMessage] = useState('');
@@ -70,12 +72,26 @@ export const ResetPassword = ({ recovery = fromLink }) => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!recovery?.tokens) return undefined;
+    fromLink = null;
+    if (!link?.tokens) return undefined;
     let live = true;
-    opening = opening || openRecovery(recovery.tokens).catch(() => ({ error: LINK_UNCHECKED }));
-    opening.then((r) => live && setState(r));
-    return () => { live = false; };
-  }, [recovery]);
+    opening.current = opening.current || openRecovery(link.tokens).catch(() => ({ error: LINK_UNCHECKED }));
+    const opened = opening.current;
+    opened.then((r) => live && setState(r));
+    // The browser may keep this page in memory after moving to another one and restore it on Back.
+    const leave = () => {
+      opening.current = null;
+      setLink(null);
+      setState({ error: NO_LINK });
+    };
+    window.addEventListener('pagehide', leave);
+    return () => {
+      live = false;
+      window.removeEventListener('pagehide', leave);
+      // Removes the client's window listener, which would otherwise keep it and its session in memory.
+      opened.then((r) => r.client?.auth.stopAutoRefresh());
+    };
+  }, [link]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -84,8 +100,6 @@ export const ResetPassword = ({ recovery = fromLink }) => {
     try {
       const result = await setNewPassword(state.client, password, repeat);
       if (result.ok) {
-        fromLink = null;
-        opening = null;
         await logout(); // also drops any admin session stored in this browser
         toast[result.warning ? 'warn' : 'success'](result.message);
         navigate('/admin/login', { replace: true });

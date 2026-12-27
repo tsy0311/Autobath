@@ -36,12 +36,20 @@ export function takeRecoveryLink({ pathname, search, hash }, history) {
   return { error: BAD_LINK };
 }
 
+// How the sign-in happened, from the access token. Supabase Auth records an emailed recovery link as `otp`
+// (`recovery` in the PKCE flow). Magic link and other emailed links are `otp` too and cannot be told apart;
+// this refuses password, social and SSO sessions.
+const EMAILED = ['otp', 'recovery'];
+
 // The recovery session lives in this in-memory client only, never in the stored admin session,
 // so it cannot open the dashboard.
 export async function openRecovery(tokens) {
   const client = makeClient({ persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'autobath-recovery' });
   const { error } = await client.auth.setSession(tokens);
   if (error) return { error: unreachable(error) ? LINK_UNCHECKED : BAD_LINK };
+  // The `type` in the address is not proof: decide from the session the server has just accepted.
+  const { data } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (!data?.currentAuthenticationMethods.some((m) => EMAILED.includes(m.method ?? m))) return { error: BAD_LINK };
   return { client };
 }
 
@@ -58,8 +66,10 @@ export async function setNewPassword(client, password, repeat) {
     return { ok: false, message: 'Failed to change password' };
   }
 
-  const out = await client.auth.signOut({ scope: 'global' });
-  return out.error
-    ? { ok: true, warning: true, message: 'Password changed, but other devices could not be signed out. Sign in and sign out again.' }
+  // client.auth.signOut() reports 401, 403 and 404 as success, so ask the server directly with this session's token.
+  const { data } = await client.auth.getSession();
+  const signedOut = data.session && !(await client.auth.admin.signOut(data.session.access_token, 'global')).error;
+  return !signedOut
+    ? { ok: true, warning: true, message: 'Password changed, but we could not confirm that other devices were signed out. Sign in and sign out again.' }
     : { ok: true, message: 'Password changed. Please sign in.' };
 }

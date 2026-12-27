@@ -11,8 +11,11 @@ import vercel from '../../vercel.json';
 // Real supabase-js; only fetch is replaced.
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const user = { id: '00000000-0000-0000-0000-000000000001', email: 'admin@example.test' };
-const token = `e30.${Buffer.from(JSON.stringify({ sub: user.id, exp: 4102444800 })).toString('base64url')}.c2ln`;
-const tokens = { access_token: token, refresh_token: 'r' };
+const session = (method) => {
+  const claims = { sub: user.id, exp: 4102444800, amr: [{ method, timestamp: 1 }] };
+  return { access_token: `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c2ln`, refresh_token: 'r' };
+};
+const tokens = session('otp');
 const stub = (handler) => {
   const fetch = vi.fn(async (url, init) => handler(String(url), init));
   vi.stubGlobal('fetch', fetch);
@@ -75,6 +78,11 @@ describe('the emailed link', () => {
     expect(take('#access_token=a', '/').history.replaceState).not.toHaveBeenCalled();
   });
 
+  test.each(['password', 'oauth'])('a %s session does not open the form, whatever the address says', async (method) => {
+    stub(() => reply(user));
+    expect(await openRecovery(session(method))).toEqual({ error: BAD_LINK });
+  });
+
   test('a rejected session is a bad link', async () => {
     stub(refused(403, 'session_not_found'));
     expect(await openRecovery(tokens)).toEqual({ error: BAD_LINK });
@@ -115,6 +123,11 @@ describe('setting the password', () => {
 
   test('failed sign-out is reported', async () => {
     const { client } = await open((url) => (url.includes('/logout') ? reply({}, 500) : reply(user)));
+    expect(await setNewPassword(client, good, good)).toMatchObject({ ok: true, warning: true });
+  });
+
+  test.each([401, 403, 404])('sign-out answered %s is not reported as done', async (status) => {
+    const { client } = await open((url) => (url.includes('/logout') ? reply({}, status) : reply(user)));
     expect(await setNewPassword(client, good, good)).toMatchObject({ ok: true, warning: true });
   });
 
