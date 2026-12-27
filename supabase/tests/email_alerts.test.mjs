@@ -1,8 +1,8 @@
-// Email alerts: one per new inquiry and order. Local database, fake provider, invented data.
+// Email alerts for new inquiries and orders. Local database, fake provider, invented data.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { freshDb, as, REPO } from './db.mjs';
+import { freshDb, migration, MIGRATIONS, as, REPO } from './db.mjs';
 import { handle } from '../functions/email-alert/handler.mjs';
 
 const SECRET = 'test-webhook-secret';
@@ -15,61 +15,61 @@ const ENV = {
   SUPABASE_SERVICE_ROLE_KEY: 'test-service-key',
 };
 const CUSTOMER = ['Zed Customer', 'zed@example.test', '0123456789', 'private words'];
+const INQUIRY = 'insert into public.contact_messages (name, email, phone, message) values ($1, $2, $3, $4)';
+const ALERTS = MIGRATIONS.findIndex((f) => f.includes('_0006_'));
+const ROLLBACK = readFileSync(new URL('supabase/rollbacks/20261227140000_0006_email_alerts.sql', `file://${REPO}`), 'utf8');
+const SECRETS = `insert into vault.decrypted_secrets values
+  ('email_alert_url', 'https://db.example.test/functions/v1/email-alert'), ('email_alert_secret', '${SECRET}')`;
 
-// Stand-ins for Supabase's pg_net and Vault, which PGlite does not have.
-const STUBS = `
-  create schema vault; create table vault.decrypted_secrets (name text, decrypted_secret text);
-  insert into vault.decrypted_secrets values
-    ('email_alert_url', 'https://db.example.test/functions/v1/email-alert'), ('email_alert_secret', '${SECRET}');
-  create schema net; create table net.requests (id serial, url text, body jsonb, headers jsonb);
-  create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}',
-      headers jsonb default '{}', timeout_milliseconds int default 5000) returns bigint language sql as
-    'insert into net.requests (url, body, headers) values ($1, $2, $4) returning id::bigint';
-`;
-
-async function setup() {
-  const db = await freshDb();
-  await db.exec(STUBS);
+async function setup({ db } = {}) {
+  db ??= await freshDb();
+  await db.exec(SECRETS);
   await db.exec(`insert into public.products (name, price, stock) values ('Wax', 10, 5)`);
   const sent = [];
   const logs = [];
-  const provider = { status: 200 };
+  const provider = { status: 200, lose: false };
   const fetch = async (url, init) => {
     const rpc = url.match(/\/rest\/v1\/rpc\/(\w+)$/);
     if (rpc) {
-      const { p_kind, p_row_id } = JSON.parse(init.body);
-      const r = await as(db, 'service_role', `select public.${rpc[1]}($1, $2) as v`, [p_kind, p_row_id]);
-      return Response.json(r.rows[0].v);
+      const r = await as(db, 'service_role', `select public.${rpc[1]}($1) as v`, [JSON.parse(init.body).p_batch]);
+      return Response.json(r.rows[0].v || null);
     }
     assert.equal(url, 'https://api.resend.com/emails');
     if (provider.status !== 200) return new Response('no', { status: provider.status });
-    sent.push({ headers: init.headers, ...JSON.parse(init.body) });
+    // Like Resend: a repeated idempotency key sends nothing new.
+    const key = init.headers['Idempotency-Key'];
+    if (!sent.some((m) => m.key === key)) sent.push({ key, ...JSON.parse(init.body) });
+    if (provider.lose) throw new TypeError('connection lost');
     return Response.json({ id: 'x' });
   };
   const call = (body, headers = { 'x-alert-secret': SECRET }, env = ENV) =>
     handle(new Request('https://db.example.test/functions/v1/email-alert', { method: 'POST', headers, body: JSON.stringify(body) }),
       env, fetch, (line) => logs.push(line));
-  // Deliver what pg_net would have posted.
-  const deliver = async () => {
+  const count = async (t) => (await db.query(`select count(*)::int as n from ${t}`)).rows[0].n;
+  // One run of the cron job, then deliver what pg_net would have posted.
+  const tick = async () => {
+    await db.query('select public.send_email_alerts()');
     const { rows } = await db.query('delete from net.requests returning body, headers');
     const out = [];
     for (const r of rows) out.push((await call(r.body, r.headers)).status);
     return out;
   };
-  const inquiry = () => as(db, 'anon',
-    'insert into public.contact_messages (name, email, phone, message) values ($1, $2, $3, $4)', CUSTOMER);
-  const order = (items = '[{"product_id":1,"quantity":1}]') => as(db, 'anon',
-    `select public.create_order($1, $2, $3, 'tng', null, null, 'collection', null, '${items}')`, CUSTOMER.slice(0, 3));
-  const count = async (t) => (await db.query(`select count(*)::int as n from ${t}`)).rows[0].n;
-  return { db, sent, logs, provider, call, deliver, inquiry, order, count };
+  // Let time pass for the alert bookkeeping.
+  const wait = (span) => db.exec(`update public.email_alerts set posted_at = posted_at - interval '${span}',
+    sent_at = sent_at - interval '${span}'`);
+  const inquiry = () => as(db, 'anon', INQUIRY, CUSTOMER);
+  const order = () => as(db, 'anon',
+    `select public.create_order($1, $2, $3, 'tng', null, null, 'collection', null, '[{"product_id":1,"quantity":1}]')`,
+    CUSTOMER.slice(0, 3));
+  return { db, sent, logs, provider, call, tick, wait, inquiry, order, count };
 }
 
-test('one email per inquiry and per order, with no customer data', async () => {
+test('one email per inquiry and per order within one run, with no customer data', async () => {
   const s = await setup();
   await s.inquiry();
-  await s.deliver();
+  await s.tick();
   await s.order();
-  await s.deliver();
+  await s.tick();
   assert.deepEqual(s.sent.map((m) => m.subject), ['AUTOBATH: new inquiry', 'AUTOBATH: new order']);
   for (const m of s.sent) {
     assert.deepEqual(m.to, ['owner@example.test']);
@@ -79,91 +79,153 @@ test('one email per inquiry and per order, with no customer data', async () => {
   }
 });
 
-test('a repeated call sends nothing', async () => {
+test('customer tables are not touched: no trigger, and inquiries and orders work without the alert parts', async () => {
   const s = await setup();
+  const { rows } = await s.db.query(`select tgname from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+    where not tgisinternal and p.proname like '%email%alert%'`);
+  assert.deepEqual(rows, []);
+  await s.db.exec('drop table public.email_alerts; drop schema net cascade; drop schema vault cascade');
   await s.inquiry();
-  const { rows: [r] } = await s.db.query('select body from net.requests');
-  await s.deliver();
-  assert.equal((await s.call(r.body)).status, 200);
-  await s.db.exec(`update public.email_alerts set claimed_at = now() - interval '1 hour'`);
-  await s.call(r.body);
-  assert.equal(s.sent.length, 1);
+  await s.order();
+  assert.equal(await s.count('public.contact_messages'), 1);
+  assert.equal(await s.count('public.orders'), 1);
 });
 
-test('provider error keeps the row, is retried later with the same key, and logs nothing private', async () => {
+test('the job alone retries until sent, also after 23 hours and more', async () => {
   const s = await setup();
   s.provider.status = 500;
   await s.inquiry();
-  assert.deepEqual(await s.deliver(), [502]);
-  await s.order();
-  assert.deepEqual(await s.deliver(), [502]);
-  assert.equal(await s.count('public.contact_messages'), 1);
-  assert.equal(await s.count('public.orders'), 1);
-  assert.equal(await s.count('public.email_alerts where sent_at is null'), 2);
-  await s.db.query('select public.send_email_alerts()');
-  assert.equal(await s.count('net.requests'), 0, 'cooling down for 5 minutes');
-
+  assert.deepEqual(await s.tick(), [502]);
+  assert.deepEqual(await s.tick(), [], 'not again within 5 minutes');
+  await s.wait('30 hours');
+  assert.deepEqual(await s.tick(), [502]);
+  await s.wait('6 minutes');
   s.provider.status = 200;
-  await s.db.exec(`update public.email_alerts set claimed_at = now() - interval '6 minutes'`);
-  await s.db.query('select public.send_email_alerts()');
-  await s.deliver();
-  assert.equal(s.sent.length, 2);
-  assert.match(s.sent[0].headers['Idempotency-Key'], /^email-alert\/(inquiry|order)\//);
+  assert.deepEqual(await s.tick(), [200]);
+  assert.equal(s.sent.length, 1);
+  assert.equal(await s.count('public.email_alerts where sent_at is null'), 0);
   const log = s.logs.join('\n');
   assert.match(log, /provider status 500/);
   for (const v of [...CUSTOMER, ...Object.values(ENV)]) assert.ok(!log.includes(v), v);
 });
 
-test('no retry after 23 hours, when the provider would no longer drop a duplicate', async () => {
+test('a lost provider response does not send twice, nor does a repeated call', async () => {
   const s = await setup();
+  s.provider.lose = true;
   await s.inquiry();
-  await s.db.exec(`update public.email_alerts set first_attempt_at = now() - interval '24 hours', claimed_at = now() - interval '24 hours'`);
-  await s.deliver();
-  assert.equal(s.sent.length, 0);
+  await s.db.query('select public.send_email_alerts()');
+  const { rows: [r] } = await s.db.query('delete from net.requests returning body');
+  assert.equal((await s.call(r.body)).status, 502);
+  s.provider.lose = false;
+  await s.wait('6 minutes');
+  await s.tick();
+  assert.equal((await s.call(r.body)).status, 200);
+  assert.equal(s.sent.length, 1);
 });
 
-test('only the database may call the function or read and claim alerts', async () => {
+test('a row whose alert cannot be written is alerted once writing works again', async () => {
   const s = await setup();
+  await s.db.exec(`create function public.full_disk() returns trigger language plpgsql as
+    $$ begin raise exception 'synthetic full storage' using errcode = '53100'; end $$;
+    create trigger full_disk before insert on public.email_alerts for each row execute function public.full_disk()`);
   await s.inquiry();
-  const body = { kind: 'inquiry', id: '1' };
+  await assert.rejects(s.tick(), /synthetic full storage/);
+  assert.equal(await s.count('public.contact_messages'), 1);
+  await s.db.exec('drop trigger full_disk on public.email_alerts');
+  await s.tick();
+  assert.equal(s.sent.length, 1);
+});
+
+test('a flood stays under 100 emails in any 24 hours, drops nothing, and then a single inquiry is quick', async () => {
+  const s = await setup();
+  const at = [];
+  // 26 hours, minute by minute, with a new row every minute and the visitor throttle off.
+  await s.db.exec('alter table public.contact_messages disable trigger user');
+  for (let minute = 0; minute < 26 * 60; minute++) {
+    await s.db.query(INQUIRY, CUSTOMER);
+    const before = s.sent.length;
+    await s.tick();
+    if (s.sent.length > before) at.push(minute);
+    await s.wait('1 minute');
+  }
+  for (const m of at) assert.ok(at.filter((t) => t >= m && t < m + 24 * 60).length <= 88, `window from ${m}`);
+  await s.wait('1 day');
+  await s.tick();
+  assert.equal(await s.count('public.email_alerts where sent_at is null'), 0);
+  assert.equal(await s.count('public.email_alerts'), 26 * 60);
+  const listed = s.sent.reduce((n, m) => n + (m.text.match(/^(- |Type: )inquiry/gm)?.length ?? 0), 0);
+  assert.equal(listed, 26 * 60);
+  assert.match(s.sent.at(-1).subject, /AUTOBATH: \d+ new inquiries and orders/);
+  await s.wait('1 day');
+  await s.inquiry();
+  await s.tick();
+  assert.equal(s.sent.at(-1).subject, 'AUTOBATH: new inquiry');
+});
+
+test('one email covers at most 500 rows; the rest follow', async () => {
+  const s = await setup();
+  await s.db.exec('alter table public.contact_messages disable trigger user');
+  await s.db.exec(`insert into public.contact_messages (name, email, message)
+    select 'n', 'n@example.test', 'm' from generate_series(1, 501)`);
+  await s.tick();
+  await s.tick();
+  assert.deepEqual(s.sent.map((m) => m.subject), ['AUTOBATH: 500 new inquiries and orders', 'AUTOBATH: new inquiry']);
+});
+
+test('a strange date from a visitor does not block the email', async () => {
+  const s = await setup();
+  await as(s.db, 'anon', `insert into public.contact_messages (name, email, message, created_at)
+    values ('n', 'n@example.test', 'm', 'infinity')`);
+  assert.deepEqual(await s.tick(), [200]);
+});
+
+test('a quiet run makes no HTTP call, and so does a run before the Vault secrets exist', async () => {
+  const s = await setup();
+  await s.db.query('select public.send_email_alerts()');
+  assert.equal(await s.count('net.requests'), 0);
+  await s.db.exec('delete from vault.decrypted_secrets');
+  await s.inquiry();
+  await s.db.query('select public.send_email_alerts()');
+  assert.equal(await s.count('net.requests'), 0);
+  assert.equal(await s.count('public.email_alerts'), 0);
+});
+
+test('rows that exist before go-live get no alert', async () => {
+  const db = await freshDb({ upTo: ALERTS });
+  await db.query(INQUIRY, CUSTOMER);
+  await db.exec(migration(MIGRATIONS[ALERTS]));
+  const s = await setup({ db });
+  await s.tick();
+  assert.equal(s.sent.length, 0);
+  await s.inquiry();
+  await s.tick();
+  assert.equal(s.sent.length, 1);
+});
+
+test('only the database may call the function or reach the alert data', async () => {
+  const s = await setup();
+  const body = { batch: '00000000-0000-0000-0000-000000000000' };
   for (const headers of [{}, { 'x-alert-secret': 'wrong' }, { authorization: 'Bearer anon-key' }])
     assert.equal((await s.call(body, headers)).status, 401);
   assert.equal((await s.call(body, { 'x-alert-secret': '' }, { ...ENV, EMAIL_ALERT_SECRET: '' })).status, 401);
-  assert.equal(s.sent.length, 0);
+  assert.equal((await s.call({ batch: 'x' })).status, 400);
+  assert.equal((await s.call(body, undefined, { ...ENV, RESEND_API_KEY: undefined })).status, 500);
   for (const role of ['anon', 'authenticated']) {
-    for (const sql of [`select public.claim_email_alert('inquiry', '1')`, `select public.mark_email_alert_sent('inquiry', '1')`, 'select public.send_email_alerts()'])
+    for (const sql of [`select public.get_email_alert_batch('${body.batch}')`,
+      `select public.mark_email_alert_batch_sent('${body.batch}')`, 'select public.send_email_alerts()',
+      'select * from public.email_alerts'])
       await assert.rejects(as(s.db, role, sql), /permission denied/, `${role} ${sql}`);
-    await assert.rejects(as(s.db, role, 'select * from public.email_alerts'), /permission denied/, role);
   }
 });
 
-test('a broken alert path or a failed checkout never costs or invents a row', async () => {
+test('the job is scheduled; rollback removes it and leaves inquiries and orders working', async () => {
   const s = await setup();
-  await assert.rejects(s.order('[{"product_id":999,"quantity":1}]'), /product not found/);
-  assert.equal(await s.count('public.email_alerts'), 0);
-  assert.equal(await s.count('net.requests'), 0);
-  await s.db.exec('drop schema net cascade; drop schema vault cascade');
+  const { rows } = await s.db.query('select schedule, command from cron.job');
+  assert.deepEqual(rows, [{ schedule: '* * * * *', command: 'select public.send_email_alerts()' }]);
+  await s.db.exec(ROLLBACK);
   await s.inquiry();
   await s.order();
-  assert.equal(await s.count('public.contact_messages'), 1);
-  assert.equal(await s.count('public.orders'), 1);
-  assert.equal(await s.count('public.email_alerts'), 2);
-});
-
-test('missing configuration does not use up the alert', async () => {
-  const s = await setup();
-  await s.inquiry();
-  const res = await s.call({ kind: 'inquiry', id: '1' }, undefined, { ...ENV, RESEND_API_KEY: undefined });
-  assert.equal(res.status, 500);
-  assert.equal(await s.count('public.email_alerts where claimed_at is null'), 1);
-});
-
-test('rollback removes the alerts and leaves inquiries and orders working', async () => {
-  const s = await setup();
-  await s.db.exec(readFileSync(new URL('supabase/rollbacks/20261227140000_0006_email_alerts.sql', `file://${REPO}`), 'utf8'));
-  await s.inquiry();
-  await s.order();
-  assert.equal(await s.count('net.requests'), 0);
+  assert.equal(await s.count('cron.job'), 0);
   const { rows: [r] } = await s.db.query(`select to_regclass('public.email_alerts') as t`);
   assert.equal(r.t, null);
 });

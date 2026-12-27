@@ -52,14 +52,20 @@ restored. No order or stock migration is involved.
 
 ## 0006 draft: email alerts for new inquiries and orders
 
-A new `contact_messages` or `orders` row adds one `email_alerts` row and posts its id through
-`pg_net` to the edge function `email-alert`, which sends the alert with Resend. The email holds the
-type, the date and the admin link only. Rows that exist before the migration get no alert.
+A `pg_cron` job (`send-email-alerts`, every minute) finds `contact_messages` and `orders` rows with no
+sent alert and posts to the edge function `email-alert` through `pg_net`. The function sends the email
+with Resend. It holds each row's type and date, the count and the admin link only. The two customer
+tables get no trigger and no other change, so an alert problem cannot slow or reject a submission.
+Rows that exist when the migration runs get no alert.
 
-If the send fails, the customer's row stays and the alert stays unsent. It is retried, at most once
-per 5 minutes, when the next inquiry or order arrives (or every 10 minutes with the optional
-`pg_cron` job at the end of the migration), for up to 23 hours. After that it is not retried: find
-such rows with `select * from public.email_alerts where sent_at is null`.
+- A normal alert is posted within about a minute of the row.
+- One email is outstanding at a time. An unsent one is posted again every 5 minutes until it is sent;
+  newer rows wait for the next email. Within Resend's 24-hour idempotency window a repeat sends nothing
+  new. After that, a lost response can, rarely, give a second copy.
+- Pace: after 40 emails in 24 hours, at most one per 30 minutes, so no 24 hours holds more than 88
+  (under 3,000 a month). One email covers up to 500 waiting rows. Nothing is dropped; during a flood a
+  real alert can take about 30 minutes. Other mail sent by the same Resend account shares its quota.
+- `cron.job_run_details` gains about 1,440 rows a day. Delete old ones from time to time.
 
 Without a verified domain, Resend delivers from `onboarding@resend.dev` only to the Resend account
 owner's own address.
@@ -68,16 +74,59 @@ owner's own address.
 
 1. Create a Resend account with the address that should receive the alerts, and an API key that can
    only send.
-2. Generate a long random value (`openssl rand -hex 32`). It is the shared secret in steps 3 and 5.
+2. Generate a long random value (`openssl rand -hex 32`). It is the shared secret in steps 3 and 6.
 3. Set the edge function secrets (Dashboard, Edge Functions, Secrets): `RESEND_API_KEY`,
    `EMAIL_ALERT_TO` (the Resend account address), `EMAIL_ALERT_SECRET`, `ADMIN_URL` (the live
    `https://.../admin/dev` address). Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
 4. Deploy: `supabase functions deploy email-alert --no-verify-jwt`. Always keep that flag.
-5. In Vault, create `email_alert_url` (`https://<project-ref>.supabase.co/functions/v1/email-alert`)
+5. Enable the `pg_cron` and `pg_net` extensions (both required), then run the access check below.
+6. In Vault, create `email_alert_url` (`https://<project-ref>.supabase.co/functions/v1/email-alert`)
    and `email_alert_secret` (the value from step 2).
-6. Back up, then run `20261227140000_0006_email_alerts.sql` in the SQL editor and record it in the
+7. Back up, then run `20261227140000_0006_email_alerts.sql` in the SQL editor and record it in the
    migration history. Do not use a plain `supabase db push` without first checking that it would not
-   also apply 0005 or another pending file.
-7. Send one test inquiry. Check the inbox (and spam), then `public.email_alerts.sent_at`.
+   also apply 0005 or another pending file. This is the go-live moment: the job starts now.
+8. Run the access check again, send one test inquiry, check the inbox (and spam), then run the
+   health query.
 
-To undo: run `supabase/rollbacks/20261227140000_0006_email_alerts.sql`, then delete the function.
+To undo: run `supabase/rollbacks/20261227140000_0006_email_alerts.sql` (it also removes the job),
+then delete the function and the two Vault secrets.
+
+### Access check
+
+Both must hold, or do not go live (after step 7: run the rollback).
+
+1. Dashboard, API settings, exposed schemas: `net`, `vault` and `cron` are not listed. The queued
+   request holds the shared secret, and this list is what keeps API users away from it.
+2. This returns no row for `vault`, `cron` or `email_alerts`. Rows for `net` can appear because of
+   `pg_net`'s own default grants; they are not reachable through the API while check 1 holds.
+
+```sql
+select r.role, c.oid::regclass as reachable
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+cross join (values ('anon'), ('authenticated')) r(role)
+where (n.nspname in ('net', 'vault', 'cron') or c.oid = to_regclass('public.email_alerts'))
+  and c.relkind in ('r', 'v', 'm', 'p', 'f')
+  and has_schema_privilege(r.role, n.oid, 'usage')
+  and has_any_column_privilege(r.role, c.oid, 'select, insert, update');
+```
+
+### Health query: unsent alerts and failed job runs
+
+No rows means healthy. A row under 5 minutes old can be normal. A wrong secret or a provider refusal
+shows as `unsent`, not as a failed run: see the function's logs.
+
+```sql
+select 'unsent' as problem, kind || ' ' || row_id as detail, created_at as at
+  from public.email_alerts where sent_at is null
+union all
+select 'waiting', 'inquiry ' || c.id, c.created_at from public.contact_messages c
+  where not exists (select 1 from public.email_alerts a where a.kind = 'inquiry' and a.row_id = c.id::text)
+union all
+select 'waiting', 'order ' || o.id, o.created_at from public.orders o
+  where not exists (select 1 from public.email_alerts a where a.kind = 'order' and a.row_id = o.id)
+union all
+select 'job failed', d.return_message, d.start_time
+  from cron.job_run_details d join cron.job j using (jobid)
+  where j.jobname = 'send-email-alerts' and d.status = 'failed' and d.start_time > now() - interval '1 day'
+order by at;
+```
