@@ -1,4 +1,5 @@
 import React from 'react';
+import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError, AuthUnknownError } from '@supabase/supabase-js';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { InquiriesList, loadError } from './InquiriesManagement';
@@ -73,31 +74,38 @@ describe('GET /api/contact-messages', () => {
     expect(asked(fetch)).toEqual([]);
   });
 
+  const CONNECT = 'Could not connect. Please try again.';
+  const EXPIRED = 'Your session has expired. Please sign in again.';
+  const FORBIDDEN = 'You do not have admin access.';
+  const GENERAL = 'Failed to load inquiries';
+  // [where it fails, what happens there, message]. getSession takes the auth-js error it returns;
+  // the two reads take the HTTP status, with 0 for no answer.
   test.each([
-    [403, '42501', 'You do not have admin access.'],
-    [401, 'PGRST303', 'Your session has expired. Please sign in again.'],
-    [500, 'XX000', 'Failed to load inquiries'],
-  ])('a %i from the database', async (status, code, message) => {
-    signedIn(admin);
-    stub([{ user_id: 'a' }], () => reply({ code, message: 'refused' }, status));
-    expect(await failure()).toBe(message);
-  });
-
-  test('a session that could not be refreshed for lack of a network', async () => {
-    vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({ data: { session: null }, error: { name: 'AuthRetryableFetchError' } });
-    expect(await failure()).toBe('Could not connect. Please try again.');
-  });
-
-  // supabase-js retries a failed GET with backoff, hence the fake timers.
-  test.each(['admins', 'contact_messages'])('no network while reading %s', async (table) => {
-    vi.useFakeTimers();
-    signedIn(admin);
+    ['getSession', null, EXPIRED],
+    ['getSession', new AuthRetryableFetchError('Failed to fetch', 0), CONNECT],
+    ['getSession', new AuthRetryableFetchError('Failed to fetch', undefined), CONNECT],
+    ['getSession', new AuthRetryableFetchError('unavailable', 500), GENERAL],
+    ['getSession', new AuthRetryableFetchError('unavailable', 503), GENERAL],
+    ['getSession', new AuthRetryableFetchError('unavailable', 530), GENERAL],
+    ['getSession', new AuthApiError('slow down', 429, 'over_request_rate_limit'), GENERAL],
+    ['getSession', new AuthApiError('unsupported', 505, undefined), GENERAL],
+    ['getSession', new AuthUnknownError('not JSON', new SyntaxError()), GENERAL],
+    ['getSession', new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found'), EXPIRED],
+    ['getSession', new AuthApiError('refused', 401, undefined), EXPIRED],
+    ['getSession', new AuthApiError('refused', 403, undefined), EXPIRED],
+    ['getSession', new AuthSessionMissingError(), EXPIRED],
+    ...['admins', 'contact_messages'].flatMap((table) =>
+      [[0, CONNECT], [401, EXPIRED], [403, FORBIDDEN], [429, GENERAL], [500, GENERAL], [503, GENERAL]].map(([status, message]) => [table, status, message])),
+  ])('%s fails with %s', async (where, what, message) => {
+    vi.useFakeTimers(); // supabase-js retries some failed GETs with backoff
+    vi.spyOn(supabase.auth, 'getSession').mockResolvedValue(where === 'getSession' ? { data: { session: null }, error: what } : { data: { session: admin }, error: null });
     vi.stubGlobal('fetch', vi.fn(async (url) => {
-      if (String(url).includes(`/${table}`)) throw new TypeError('Failed to fetch');
-      return reply([{ user_id: 'a' }]);
+      if (!String(url).includes(`/${where}`)) return reply([{ user_id: 'a' }]);
+      if (what === 0) throw new TypeError('Failed to fetch');
+      return reply({ code: 'XX000', message: 'refused' }, what);
     }));
     const result = failure();
     await vi.runAllTimersAsync();
-    expect(await result).toBe('Could not connect. Please try again.');
+    expect(await result).toBe(message);
   });
 });

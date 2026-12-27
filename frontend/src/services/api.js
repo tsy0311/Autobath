@@ -433,8 +433,13 @@ on('POST', '/api/contact/submit', async ({ body }) => {
 export const INQUIRY_LIMIT = 100;
 on('GET', '/api/contact-messages', async () => {
   const { data: { session }, error: authError } = await supabase.auth.getSession();
-  if (authError?.name === 'AuthRetryableFetchError') fail(0, 'Could not connect');
-  if (!session) fail(401, 'Session expired');
+  if (!session) {
+    const { name, status } = authError || {};
+    if (name === 'AuthRetryableFetchError' && !status) fail(0, 'Could not connect');
+    // AuthUnknownError: the reply was unreadable and its status is lost, so it may not be a refused sign-in.
+    if (name === 'AuthUnknownError' || status === 429 || status >= 500) fail(status || 500, 'Failed to fetch inquiries');
+    fail(401, 'Session expired');
+  }
   const read = ({ data, error, status }) => {
     if (error) fail(status, error.message || 'Failed to fetch inquiries');
     return data;
