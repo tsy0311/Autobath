@@ -427,6 +427,17 @@ on('POST', '/api/contact/submit', async ({ body }) => {
   return { success: true, message: 'Message sent' };
 });
 
+// Row Level Security hides rows from non-admins without an error, so check first:
+// a refused load must not look like an empty inbox.
+on('GET', '/api/contact-messages', async () => {
+  if (!(await currentAdmin())) fail(403, 'Admin sign-in required');
+  const rows = must(
+    await supabase.from('contact_messages').select('id, name, email, phone, service_type, message, created_at').order('created_at', { ascending: false }).limit(100),
+    'Failed to fetch inquiries'
+  );
+  return { success: true, messages: rows };
+});
+
 // orders
 on('POST', '/api/orders', async ({ body }) => {
   const b = body || {};

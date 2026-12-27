@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaCalendarAlt, FaShoppingCart, FaStar, FaDollarSign, FaChartLine, FaSignOutAlt, FaHome, FaKey, FaBox, FaReceipt } from 'react-icons/fa';
+import { FaCalendarAlt, FaShoppingCart, FaStar, FaDollarSign, FaChartLine, FaSignOutAlt, FaHome, FaKey, FaBox, FaReceipt, FaEnvelope } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -10,6 +10,7 @@ import BookingsManagement from '../components/BookingsManagement';
 // CustomersManagement removed
 // ReviewsManagement removed
 import OrderManagement from '../components/OrderManagement';
+import InquiriesManagement from '../components/InquiriesManagement';
 
 const AdminDashboard = () => {
   const [stats, setStats] = useState(null);
@@ -246,6 +247,16 @@ const AdminDashboard = () => {
             >
               <FaReceipt className="text-sm sm:text-base" /> Orders
             </button>
+            <button 
+              className={`px-3 sm:px-4 md:px-6 py-2 sm:py-3 rounded-lg sm:rounded-xl text-sm sm:text-base font-semibold transition-all duration-300 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap ${
+                activeTab === 'inquiries' 
+                  ? 'bg-gradient-to-r from-secondary to-secondary-dark text-white shadow-lg' 
+                  : 'text-gray-600 hover:bg-gray-100'
+              }`}
+              onClick={() => setActiveTab('inquiries')}
+            >
+              <FaEnvelope className="text-sm sm:text-base" /> Inquiries
+            </button>
           </div>
         </div>
 
@@ -264,6 +275,11 @@ const AdminDashboard = () => {
         {/* Orders Tab */}
         {activeTab === 'orders' && (
           <OrderManagement />
+        )}
+
+        {/* Inquiries Tab */}
+        {activeTab === 'inquiries' && (
+          <InquiriesManagement />
         )}
 
         {/* Overview Tab */}
