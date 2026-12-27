@@ -29,14 +29,12 @@ const AdminDashboard = () => {
       setLoading(true);
       
       // Fetch all data in parallel
-      const [customersRes, bookingsRes, ordersRes, reviewsRes] = await Promise.all([
-        api.get('/api/customers'),
+      const [bookingsRes, ordersRes, reviewsRes] = await Promise.all([
         api.get('/api/bookings'),
         api.get('/api/orders'),
         api.get('/api/reviews')
       ]);
 
-      const customers = customersRes.data.customers;
       const bookings = bookingsRes.data.bookings || [];
       const orders = ordersRes.data.orders || [];
       const reviews = reviewsRes.data.reviews;
@@ -44,8 +42,6 @@ const AdminDashboard = () => {
       // Calculate statistics
       const totalRevenue = orders.reduce((sum, order) => sum + order.total_amount, 0);
       const totalBookings = bookings.length;
-      const totalCustomers = customers.length;
-      const totalReviews = reviews.length;
       const averageRating = reviews.length > 0 
         ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length 
         : 0;
@@ -53,7 +49,6 @@ const AdminDashboard = () => {
       // Recent activity
       const recentBookings = bookings.slice(0, 5);
       const recentOrders = orders.slice(0, 5);
-      const recentReviews = reviews.slice(0, 5);
 
       // Booking status distribution
       const bookingStats = {
@@ -84,12 +79,9 @@ const AdminDashboard = () => {
       setStats({
         totalRevenue,
         totalBookings,
-        totalCustomers,
-        totalReviews,
         averageRating,
         recentBookings,
         recentOrders,
-        recentReviews,
         bookingStats,
         monthlyRevenue
       });

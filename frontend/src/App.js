@@ -18,6 +18,8 @@ import Contact from './pages/Contact';
 import Cart from './pages/Cart';
 import Booking from './pages/Booking';
 import QuickBooking from './pages/QuickBooking';
+import MockOwnerDashboard from './pages/MockOwnerDashboard';
+import { isMockMode } from './services/bookingAdapter';
 import Gallery from './pages/Gallery';
 import FAQ from './pages/FAQ';
 import PriceMenu from './pages/PriceMenu';
@@ -60,6 +62,9 @@ function App() {
               } 
             />
             
+            {/* Mock mode only (vite --mode mock): owner dashboard on synthetic data, no auth, no database */}
+            {isMockMode() && <Route path="/admin/mock-dashboard" element={<MockOwnerDashboard />} />}
+
             {/* 404 Catch-all Route */}
             <Route 
               path="*" 

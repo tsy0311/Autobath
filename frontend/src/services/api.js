@@ -19,6 +19,14 @@ const dbFail = (error, fallback = 'Request failed') => {
   fail(status, msg);
 };
 
+// Only a 4xx carrying a database code proves the write was refused. Anything else (no answer, gateway or
+// server failure) may have committed, so it is thrown without a response: callers read that as unknown.
+const writeFail = (error, status, fallback) => {
+  const refused = status >= 400 && status < 500 && /^(PGRST\w+|[0-9A-Z]{5})$/.test(error.code);
+  if (!refused) throw Object.assign(new Error(error.message || fallback), { httpStatus: status });
+  dbFail(error, fallback);
+};
+
 const must = ({ data, error }, fallback) => {
   if (error) dbFail(error, fallback);
   return data;
@@ -374,7 +382,7 @@ on('POST', '/api/bookings', async ({ body }) => {
   if (!isBookableDate(b.date)) fail(400, 'Book from today up to 60 days ahead');
   const duration = int(b.duration, 60) || 60;
   if (!generateDailySlots(b.date, duration).includes(b.timeSlot)) fail(400, 'Outside business hours or closed');
-  const { error } = await supabase.from('bookings').insert({
+  const { error, status } = await supabase.from('bookings').insert({
     customer_name: b.name,
     customer_email: b.email,
     customer_phone: b.phone || null,
@@ -389,7 +397,7 @@ on('POST', '/api/bookings', async ({ body }) => {
     duration_minutes: duration,
     status: 'pending',
   });
-  if (error) dbFail(error, 'Failed to create booking');
+  if (error) writeFail(error, status, 'Failed to create booking');
   return { success: true, message: 'Booking created' };
 });
 on('GET', '/api/bookings', async () => {

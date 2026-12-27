@@ -1,8 +1,26 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FaClock, FaCheck, FaCalendarAlt } from 'react-icons/fa';
 import { toast } from 'react-toastify';
-import api from '../services/api';
 import { isBookableDate } from '../utils/bookingWindow';
+import { createBookingSubmitter, dbServiceId, getBookingAdapter, isMockMode } from '../services/bookingAdapter';
+import BookingConfirmation from '../components/BookingConfirmation';
+import { clearConfirmation, loadConfirmation, saveConfirmation } from '../utils/confirmationStore';
+import { WHATSAPP_URL } from '../constants/shop';
+
+// Cards are divs with headings inside, so they cannot be <button>; this makes them
+// operable by keyboard and announced as toggle buttons.
+const selectable = (selected, onSelect) => ({
+  role: 'button',
+  tabIndex: 0,
+  'aria-pressed': !!selected,
+  onClick: onSelect,
+  onKeyDown: (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelect();
+    }
+  },
+});
 
 const steps = [
   { id: 1, title: 'Select Service' },
@@ -12,12 +30,21 @@ const steps = [
 ];
 
 const Booking = () => {
+  const adapter = getBookingAdapter();
+  const submitter = useRef(null);
+  if (!submitter.current) submitter.current = createBookingSubmitter(adapter);
+  // Mock mode only: result of the last submit. Live has no reference, expiry or status to show yet (A1/A2).
+  const [outcome, setOutcome] = useState(() => (isMockMode() ? loadConfirmation() : null));
+  // Live only: a request got no answer. The server ignores the idempotency key, so do not send another.
+  const [unanswered, setUnanswered] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [date, setDate] = useState('');
   const [availableSlots, setAvailableSlots] = useState([]);
   const [existingBookings, setExistingBookings] = useState([]);
   const [bufferTime, setBufferTime] = useState(15);
   const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsError, setSlotsError] = useState(false);
+  const [slotsRefresh, setSlotsRefresh] = useState(0); // bump to reload availability with the same constraints
   const [slot, setSlot] = useState('');
 
   // Service selection
@@ -90,19 +117,9 @@ const Booking = () => {
     const loadData = async () => {
       try {
         setLoading(true);
-        console.log('Loading services and packages...');
-        
-        // Load both services and packages
-        const [servicesRes, packagesRes] = await Promise.all([
-          api.get('/api/services'),
-          api.get('/api/service-packages')
-        ]);
-        
-        console.log('Services response:', servicesRes.data);
-        console.log('Packages response:', packagesRes.data);
-        
-        setServices(servicesRes.data.services || []);
-        setPackages(packagesRes.data.packages || []);
+        const catalog = await adapter.loadCatalog();
+        setServices(catalog.services);
+        setPackages(catalog.packages);
       } catch (error) {
         console.error('Error loading services/packages:', error);
         console.error('Error details:', {
@@ -148,16 +165,19 @@ const Booking = () => {
   }, [packages, services]);
 
 
-  // Load available slots when date changes
+  // Load available slots when date changes. Old options are dropped first, so a failed load never leaves them selectable.
   useEffect(() => {
+    let stale = false;
+    setAvailableSlots([]);
+    setExistingBookings([]);
+    setSlotsError(false);
+    setSlot('');
     if (!date || (!selectedPackage && !selectedService)) {
-      setAvailableSlots([]);
-      setSlot('');
+      setSlotsLoading(false);
       return;
     }
     
     setSlotsLoading(true);
-    setSlot('');
     
     // Calculate estimated duration
     const duration = selectedPackage?.duration_minutes || selectedService?.duration_minutes || 60;
@@ -166,9 +186,10 @@ const Booking = () => {
     const serviceName = selectedPackage?.name || selectedService?.name || '';
     const requiresDaytime = serviceName.toLowerCase().includes('coating') || serviceName.toLowerCase().includes('polish');
     
-    api
-      .get('/api/bookings/availability', { params: { date, duration, requiresDaytime } })
-      .then(({ data }) => {
+    adapter
+      .getAvailability({ date, duration, requiresDaytime })
+      .then((data) => {
+        if (stale) return;
         let slots = data?.slots || [];
         
         // Filter slots for daytime services (coating/polish)
@@ -209,9 +230,14 @@ const Booking = () => {
           toast.info(`Daytime booking required for ${serviceName}. Service must complete before shop closing (1am).`);
         }
       })
-      .catch(() => toast.error('Failed to load availability'))
-      .finally(() => setSlotsLoading(false));
-  }, [date, selectedPackage, selectedService]);
+      .catch(() => {
+        if (stale) return;
+        setSlotsError(true);
+        toast.error('Failed to load availability');
+      })
+      .finally(() => { if (!stale) setSlotsLoading(false); });
+    return () => { stale = true; };
+  }, [date, selectedPackage, selectedService, slotsRefresh]);
 
   const canProceedStep1 = selectedPackage || !!selectedService; // Packages or individual services
   const canProceedStep2 = date && slot;
@@ -398,15 +424,30 @@ const Booking = () => {
     return basePrice;
   };
 
+  const resetWizard = () => {
+    clearConfirmation();
+    setOutcome(null);
+    submitter.current = null; // a new booking is a new intent: never replay the previous result
+    setCurrentStep(1);
+    setDate('');
+    setSlot('');
+    setName('');
+    setEmail('');
+    setPhone('');
+    setNotes('');
+    setSelectedPackage(null);
+    setSelectedService(null);
+    setServiceType('package');
+  };
+
   const handleSubmit = async () => {
-    if (submitting) return;
+    if (submitting || unanswered || !slot) return;
     if (!isBookableDate(date)) { toast.error('Select a date within 60 days.'); return; }
     setSubmitting(true);
     try {
       const serviceName = selectedPackage?.name || selectedService?.name;
       const duration = selectedPackage?.duration_minutes || selectedService?.duration_minutes || 60;
-      
-      await api.post('/api/bookings', {
+      const result = await submitter.current.submit({
         name,
         email,
         phone,
@@ -417,46 +458,26 @@ const Booking = () => {
         vehicleType,
         serviceType,
         packageId: selectedPackage?.id,
-        serviceId: selectedService?.id,
+        serviceId: dbServiceId(selectedService?.id),
         duration
       });
-      toast.success('Booking request submitted! Pending requests hold your slot for up to 24 hours or until the appointment starts. Keep this confirmation; for changes, contact us on WhatsApp.');
-      // Reset and go to step 1
-      setCurrentStep(1);
-      setDate('');
-      setSlot('');
-      setName('');
-      setEmail('');
-      setPhone('');
-      setNotes('');
-      setSelectedPackage(null);
-      setSelectedService(null);
-      setServiceType('package');
-    } catch (err) {
-      console.error('Booking error:', err);
-      console.error('Error response:', err?.response);
-      console.error('Error message:', err?.message);
-      
-      if (err?.response?.status === 409) {
-        const conflictMessage = err?.response?.data?.message || 'That slot conflicts with another booking.';
-        toast.error(conflictMessage, { autoClose: 5000 });
-        
-        // Refresh availability
-        try {
-          const duration = selectedPackage?.duration_minutes || selectedService?.duration_minutes || 60;
-          const { data } = await api.get('/api/bookings/availability', { params: { date, duration } });
-          setAvailableSlots(data?.slots || []);
-          setExistingBookings(data?.existingBookings || []);
-        } catch (_) {}
+      if (result.kind === 'conflict') {
+        toast.error(result.message || 'That slot conflicts with another booking.', { autoClose: 5000 });
+        setOutcome(null);
+        setSlot('');
+        setSlotsRefresh((n) => n + 1);
         setCurrentStep(2);
+      } else if (isMockMode()) {
+        const record = result.ok ? { ...result, service: serviceName, date, timeSlot: slot } : result;
+        if (result.ok) saveConfirmation(record);
+        setOutcome(record); // a failure keeps the details for Retry or Edit
+      } else if (result.ok) {
+        toast.success('Booking request submitted! Pending requests hold your slot for up to 24 hours or until the appointment starts. Keep this confirmation; for changes, contact us on WhatsApp.');
+        resetWizard();
+      } else if (result.kind === 'network') {
+        setUnanswered(true);
       } else {
-        const errorMessage = err?.response?.data?.message || err?.message || 'Failed to submit booking';
-        toast.error(`Booking failed: ${errorMessage}`);
-        console.error('Full error details:', {
-          status: err?.response?.status,
-          data: err?.response?.data,
-          message: err?.message
-        });
+        toast.error(`Booking failed: ${result.message}`);
       }
     } finally {
       setSubmitting(false);
@@ -482,13 +503,28 @@ const Booking = () => {
           <div className="text-center mb-12">
             <h2 className="text-4xl md:text-5xl font-bold text-white mb-4">Book an Appointment</h2>
             <p className="text-xl text-white/90">Quick, friendly, and step-by-step—like a simple form.</p>
+            {isMockMode() && (
+              <p role="note" className="mt-3 inline-block rounded bg-yellow-300 px-3 py-1 text-sm font-semibold text-black">
+                MOCK MODE: synthetic data, nothing is sent or saved
+              </p>
+            )}
           </div>
 
           <div className="bg-white rounded-2xl shadow-2xl p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto">
+            {isMockMode() && outcome ? (
+              <BookingConfirmation
+                record={outcome}
+                retrying={submitting}
+                onRetry={handleSubmit}
+                onEdit={() => { setOutcome(null); setCurrentStep(4); }}
+                onNewBooking={resetWizard}
+              />
+            ) : (
+            <>
             <div className="flex items-center justify-between mb-6 sm:mb-8">
               {steps.map((s, idx) => (
                 <div key={s.id} className="flex items-center flex-1">
-                  <div className={`flex flex-col items-center ${
+                  <div aria-current={currentStep === s.id ? 'step' : undefined} className={`flex flex-col items-center ${
                     currentStep === s.id ? 'text-secondary' : 
                     currentStep > s.id ? 'text-green-600' : 'text-gray-400'
                   }`}>
@@ -519,10 +555,11 @@ const Booking = () => {
                   
                   {/* Vehicle Type Selection */}
                   <div className="mb-6">
-                    <label className="block text-sm font-medium text-gray-700 mb-3">Choose One</label>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 max-w-2xl mx-auto">
+                    <p id="vehicle-label" className="block text-sm font-medium text-gray-700 mb-3">Vehicle type</p>
+                    <div role="group" aria-labelledby="vehicle-label" className="grid grid-cols-2 md:grid-cols-4 gap-3 max-w-2xl mx-auto">
                       <button
                         type="button"
+                        aria-pressed={vehicleType === 'motorcycle'}
                         className={`px-4 py-3 rounded-lg font-medium transition-colors ${
                           vehicleType === 'motorcycle' ? 'bg-secondary text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                         }`}
@@ -536,6 +573,7 @@ const Booking = () => {
                       </button>
                       <button
                         type="button"
+                        aria-pressed={vehicleType === 'hatchback/sedan'}
                         className={`px-4 py-3 rounded-lg font-medium transition-colors ${
                           vehicleType === 'hatchback/sedan' ? 'bg-secondary text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                         }`}
@@ -549,6 +587,7 @@ const Booking = () => {
                       </button>
                       <button
                         type="button"
+                        aria-pressed={vehicleType === 'suv'}
                         className={`px-4 py-3 rounded-lg font-medium transition-colors ${
                           vehicleType === 'suv' ? 'bg-secondary text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                         }`}
@@ -562,6 +601,7 @@ const Booking = () => {
                       </button>
                       <button
                         type="button"
+                        aria-pressed={vehicleType === 'truck/mpv'}
                         className={`px-4 py-3 rounded-lg font-medium transition-colors ${
                           vehicleType === 'truck/mpv' ? 'bg-secondary text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                         }`}
@@ -583,6 +623,7 @@ const Booking = () => {
                         <div className="flex justify-center gap-3">
                           <button
                             type="button"
+                            aria-pressed={motorcycleCategory === 'normal'}
                             className={`px-4 py-2 rounded-lg font-medium ${motorcycleCategory === 'normal' ? 'bg-secondary text-white' : 'bg-gray-200 text-gray-700'}`}
                             onClick={() => { setMotorcycleCategory('normal'); setSelectedService(null); }}
                           >
@@ -590,6 +631,7 @@ const Booking = () => {
                           </button>
                           <button
                             type="button"
+                            aria-pressed={motorcycleCategory === 'sportbike'}
                             className={`px-4 py-2 rounded-lg font-medium ${motorcycleCategory === 'sportbike' ? 'bg-secondary text-white' : 'bg-gray-200 text-gray-700'}`}
                             onClick={() => { setMotorcycleCategory('sportbike'); setSelectedService(null); }}
                           >
@@ -622,7 +664,7 @@ const Booking = () => {
                                   ? 'border-secondary bg-secondary/5 shadow-lg'
                                   : 'border-gray-200 hover:border-secondary hover:shadow-md'
                               }`}
-                              onClick={() => setSelectedService(svc)}
+                              {...selectable(selectedService?.id === svc.id, () => setSelectedService(svc))}
                             >
                               <div className="flex flex-col justify-between h-full">
                                 <div className="flex justify-between items-start mb-4">
@@ -664,6 +706,7 @@ const Booking = () => {
                         <div className="flex justify-center space-x-4">
                           <button
                             type="button"
+                            aria-pressed={serviceType === 'package'}
                             className={`px-6 py-3 rounded-lg font-medium transition-all ${
                               serviceType === 'package'
                                 ? 'bg-secondary text-white shadow-lg'
@@ -678,6 +721,7 @@ const Booking = () => {
                           </button>
                           <button
                             type="button"
+                            aria-pressed={serviceType === 'individual'}
                             className={`px-6 py-3 rounded-lg font-medium transition-all ${
                               serviceType === 'individual'
                                 ? 'bg-secondary text-white shadow-lg'
@@ -748,7 +792,7 @@ const Booking = () => {
                                   ? 'border-secondary bg-secondary/5 shadow-lg' 
                                   : 'border-gray-200 hover:border-secondary hover:shadow-md'
                               }`}
-                              onClick={() => setSelectedPackage(packageData)}
+                              {...selectable(selectedPackage?.id === packageData.id, () => setSelectedPackage(packageData))}
                             >
                               {packageData.is_popular === 1 && (
                                 <div className="absolute -top-2 -right-2 bg-red-500 text-white px-3 py-1 rounded-full text-xs font-bold">
@@ -808,13 +852,13 @@ const Booking = () => {
                                   ? 'border-secondary bg-secondary/5 shadow-lg'
                                   : 'border-gray-200 hover:border-secondary hover:shadow-md'
                               }`}
-                              onClick={() => setSelectedService({
+                              {...selectable(selectedService?.name === addon.name, () => setSelectedService({
                                 id: `addon-${index}`,
                                 name: addon.name,
                                 base_price: typeof addon.price === 'string' ? 35 : addon.price,
                                 duration_minutes: addon.duration,
                                 description: addon.note
-                              })}
+                              }))}
                             >
                               <div className="flex flex-col justify-between h-full">
                                 <div className="flex justify-between items-start mb-4">
@@ -881,7 +925,7 @@ const Booking = () => {
                   
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="form-group">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Select date (up to 60 days ahead)</label>
+                      <p id="date-label" className="block text-sm font-medium text-gray-700 mb-2">Select date (up to 60 days ahead)</p>
                       <button
                         type="button"
                         onClick={openDatePicker}
@@ -890,6 +934,7 @@ const Booking = () => {
                             ? 'border-secondary text-secondary hover:bg-secondary/5'
                             : 'border-gray-300 text-gray-700 hover:border-secondary hover:bg-secondary/5'
                         }`}
+                        aria-labelledby="date-label"
                         aria-haspopup="dialog"
                         aria-expanded={isCalendarOpen}
                       >
@@ -899,11 +944,12 @@ const Booking = () => {
                       </button>
 
                       {isCalendarOpen && (
-                        <div className="mt-3 p-4 border-2 rounded-xl bg-white shadow-xl">
+                        <div role="dialog" aria-label="Choose date" className="mt-3 p-4 border-2 rounded-xl bg-white shadow-xl">
                           <div className="flex items-center justify-between mb-3">
                             <button
                               type="button"
                               className="px-3 py-1 rounded border hover:bg-gray-50"
+                              aria-label="Previous month"
                               onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))}
                             >
                               Prev
@@ -914,6 +960,7 @@ const Booking = () => {
                             <button
                               type="button"
                               className="px-3 py-1 rounded border hover:bg-gray-50"
+                              aria-label="Next month"
                               onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))}
                             >
                               Next
@@ -936,6 +983,8 @@ const Booking = () => {
                                   key={idx}
                                   type="button"
                                   disabled={disabled}
+                                  aria-pressed={selected}
+                                  aria-label={d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
                                   onClick={() => handleSelectCalendarDate(d)}
                                   className={`h-10 rounded-lg border text-sm transition-colors ${
                                     selected
@@ -1009,18 +1058,19 @@ const Booking = () => {
                   )}
 
                   <div className="form-group">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <p id="slots-label" className="block text-sm font-medium text-gray-700 mb-2">
                       Available time slots 
                       {availableSlots.length > 0 && (
-                        <span className="ml-2 text-green-600 font-normal">
+                        <span role="status" className="ml-2 text-green-600 font-normal">
                           ({availableSlots.length} slot{availableSlots.length !== 1 ? 's' : ''} available)
                         </span>
                       )}
-                    </label>
+                    </p>
                     {/* Mobile-friendly native select fallback */}
                     {date && availableSlots.length > 0 && (
                       <div className="sm:hidden mb-4">
                         <select
+                          aria-label="Time slot"
                           className="w-full px-3 py-3 border-2 rounded-lg"
                           value={slot || ''}
                           onChange={(e) => setSlot(e.target.value)}
@@ -1036,13 +1086,19 @@ const Booking = () => {
                     )}
                     {slotsLoading ? (
                       <p className="text-gray-500 text-center py-4">Loading slots...</p>
+                    ) : slotsError ? (
+                      <div role="alert" className="bg-red-50 border-2 border-red-200 rounded-xl p-6 text-center">
+                        <p className="text-red-800 mb-4">We could not load the available times.</p>
+                        <button type="button" className="btn btn-outline" onClick={() => setSlotsRefresh((n) => n + 1)}>Try again</button>
+                      </div>
                     ) : date ? (
                       availableSlots.length > 0 ? (
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                        <div role="group" aria-labelledby="slots-label" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
                           {availableSlots.map((s) => (
                             <button
                               key={s}
                               type="button"
+                              aria-pressed={slot === s}
                               className={`p-3 sm:p-4 rounded-lg border-2 transition-all font-medium text-sm sm:text-base min-h-[48px] touch-manipulation ${
                                 slot === s 
                                   ? 'border-secondary bg-secondary text-white shadow-lg scale-105' 
@@ -1102,23 +1158,23 @@ const Booking = () => {
                   
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="form-group">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Your Name *</label>
-                      <input className="form-control" value={name} onChange={(e) => setName(e.target.value)} placeholder="John Doe" />
+                      <label htmlFor="bk-name" className="block text-sm font-medium text-gray-700 mb-2">Your Name *</label>
+                      <input id="bk-name" required autoComplete="name" className="form-control" value={name} onChange={(e) => setName(e.target.value)} placeholder="John Doe" />
                     </div>
                     <div className="form-group">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Email *</label>
-                      <input type="email" className="form-control" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="example@gmail.com" />
+                      <label htmlFor="bk-email" className="block text-sm font-medium text-gray-700 mb-2">Email *</label>
+                      <input id="bk-email" required autoComplete="email" type="email" className="form-control" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="example@gmail.com" />
                     </div>
                   </div>
                   
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="form-group">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Phone</label>
-                      <input className="form-control" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+60 1xxxxxxxx" />
+                      <label htmlFor="bk-phone" className="block text-sm font-medium text-gray-700 mb-2">Phone</label>
+                      <input id="bk-phone" type="tel" autoComplete="tel" className="form-control" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+60 1xxxxxxxx" />
                     </div>
                     <div className="form-group">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Notes (optional)</label>
-                      <input className="form-control" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Any special requests" />
+                      <label htmlFor="bk-notes" className="block text-sm font-medium text-gray-700 mb-2">Notes (optional)</label>
+                      <input id="bk-notes" className="form-control" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Any special requests" />
                     </div>
                   </div>
                 </div>
@@ -1223,13 +1279,25 @@ const Booking = () => {
                   </div>
                 </div>
 
+                {unanswered && (
+                  <div role="alert" className="bg-red-50 border-2 border-red-200 rounded-xl p-4 text-left">
+                    <p className="font-semibold text-red-800">We could not confirm your booking</p>
+                    <p className="text-sm text-gray-700 mt-2">
+                      We did not get an answer from the server, so your request may or may not have been received. To avoid booking twice, please check with us on{' '}
+                      <a className="underline" href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer">WhatsApp</a> before booking again.
+                    </p>
+                  </div>
+                )}
+
                 <div className="flex flex-col sm:flex-row justify-between gap-3 sm:gap-0 mt-6 sm:mt-8">
                   <button className="btn btn-outline order-2 sm:order-1" onClick={goBack}>Back</button>
-                  <button className="btn order-1 sm:order-2" onClick={handleSubmit} disabled={submitting}>
+                  <button className="btn order-1 sm:order-2" onClick={handleSubmit} disabled={submitting || unanswered}>
                     {submitting ? 'Submitting...' : 'Confirm Booking'}
                   </button>
                 </div>
               </div>
+            )}
+            </>
             )}
           </div>
         </div>

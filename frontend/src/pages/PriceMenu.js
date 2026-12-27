@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { FaCar, FaTruck, FaTools, FaSprayCan, FaStar } from 'react-icons/fa';
 
 const PriceMenu = () => {
@@ -203,6 +204,12 @@ const PriceMenu = () => {
           <p className="text-gray-600 mt-2">
             For bookings and inquiries, please contact us or use our online booking system.
           </p>
+          <Link
+            to="/booking"
+            className="inline-block mt-4 bg-secondary text-white font-bold py-3 px-8 rounded-lg hover:opacity-90 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/50"
+          >
+            Book an appointment
+          </Link>
         </div>
       </div>
     </div>
