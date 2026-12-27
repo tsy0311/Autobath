@@ -15,6 +15,7 @@ import Products from './pages/Products';
 import ProductDetail from './pages/ProductDetail';
 import AdminDashboard from './pages/AdminDashboard';
 import Login from './pages/Login';
+import { ForgotPassword, ResetPassword } from './pages/PasswordReset';
 import Contact from './pages/Contact';
 import Cart from './pages/Cart';
 import Booking from './pages/Booking';
@@ -53,6 +54,8 @@ function App() {
             
             {/* Auth Routes (No Header/Footer) */}
             <Route path="/admin/login" element={<Login />} />
+            <Route path="/admin/forgot-password" element={<ForgotPassword />} />
+            <Route path="/admin/reset-password" element={<ResetPassword />} />
             
             {/* Protected Admin Routes (No Header/Footer for clean admin UI) */}
             <Route 
