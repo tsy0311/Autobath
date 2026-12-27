@@ -1,7 +1,7 @@
 import React from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { InquiriesList } from './InquiriesManagement';
+import { InquiriesList, loadError } from './InquiriesManagement';
 import api from '../services/api';
 import { supabase } from '../services/supabase';
 
@@ -23,6 +23,12 @@ describe('inquiries list', () => {
     expect(out).not.toContain('No inquiries');
   });
 
+  test('says when only the newest 100 are shown', () => {
+    const rows = (n) => Array.from({ length: n }, (_, id) => ({ ...row, id }));
+    expect(render({ messages: rows(100) })).toContain('Only the newest 100 inquiries are shown. Older ones may exist.');
+    expect(render({ messages: rows(99) })).not.toContain('Only the newest');
+  });
+
   test('HTML in a message is shown as text', () => {
     const out = render({ messages: [{ ...row, name: '<b>x</b>', message: '<img src=x onerror=alert(1)>' }] });
     expect(out).toContain('&lt;img src=x onerror=alert(1)&gt;');
@@ -34,6 +40,7 @@ describe('inquiries list', () => {
 // Real api.js and supabase-js query builder; only the session and fetch are replaced.
 describe('GET /api/contact-messages', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -53,19 +60,44 @@ describe('GET /api/contact-messages', () => {
     expect(asked(fetch)[0]).toContain('order=created_at.desc');
   });
 
+  const admin = { user: { id: 'a' } };
+  const failure = async () => loadError(await api.get('/api/contact-messages').then(() => null, (e) => e));
+
   test.each([
-    ['anonymous', null],
-    ['ordinary customer', { user: { id: 'c' } }],
-  ])('%s is refused without reading messages', async (_name, session) => {
+    ['anonymous', null, 'Your session has expired. Please sign in again.'],
+    ['ordinary customer', { user: { id: 'c' } }, 'You do not have admin access.'],
+  ])('%s is refused without reading messages', async (_name, session, message) => {
     signedIn(session);
     const fetch = stub([], () => reply([]));
-    await expect(api.get('/api/contact-messages')).rejects.toMatchObject({ response: { status: 403 } });
+    expect(await failure()).toBe(message);
     expect(asked(fetch)).toEqual([]);
   });
 
-  test('a refusal from the database is an error', async () => {
-    signedIn({ user: { id: 'a' } });
-    stub([{ user_id: 'a' }], () => reply({ code: '42501', message: 'permission denied' }, 403));
-    await expect(api.get('/api/contact-messages')).rejects.toMatchObject({ response: { status: 403 } });
+  test.each([
+    [403, '42501', 'You do not have admin access.'],
+    [401, 'PGRST303', 'Your session has expired. Please sign in again.'],
+    [500, 'XX000', 'Failed to load inquiries'],
+  ])('a %i from the database', async (status, code, message) => {
+    signedIn(admin);
+    stub([{ user_id: 'a' }], () => reply({ code, message: 'refused' }, status));
+    expect(await failure()).toBe(message);
+  });
+
+  test('a session that could not be refreshed for lack of a network', async () => {
+    vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({ data: { session: null }, error: { name: 'AuthRetryableFetchError' } });
+    expect(await failure()).toBe('Could not connect. Please try again.');
+  });
+
+  // supabase-js retries a failed GET with backoff, hence the fake timers.
+  test.each(['admins', 'contact_messages'])('no network while reading %s', async (table) => {
+    vi.useFakeTimers();
+    signedIn(admin);
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes(`/${table}`)) throw new TypeError('Failed to fetch');
+      return reply([{ user_id: 'a' }]);
+    }));
+    const result = failure();
+    await vi.runAllTimersAsync();
+    expect(await result).toBe('Could not connect. Please try again.');
   });
 });

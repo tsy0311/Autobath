@@ -429,11 +429,19 @@ on('POST', '/api/contact/submit', async ({ body }) => {
 
 // Row Level Security hides rows from non-admins without an error, so check first:
 // a refused load must not look like an empty inbox.
+// The error status says why: 0 = no answer, 401 = session expired, 403 = not an admin.
+export const INQUIRY_LIMIT = 100;
 on('GET', '/api/contact-messages', async () => {
-  if (!(await currentAdmin())) fail(403, 'Admin sign-in required');
-  const rows = must(
-    await supabase.from('contact_messages').select('id, name, email, phone, service_type, message, created_at').order('created_at', { ascending: false }).limit(100),
-    'Failed to fetch inquiries'
+  const { data: { session }, error: authError } = await supabase.auth.getSession();
+  if (authError?.name === 'AuthRetryableFetchError') fail(0, 'Could not connect');
+  if (!session) fail(401, 'Session expired');
+  const read = ({ data, error, status }) => {
+    if (error) fail(status, error.message || 'Failed to fetch inquiries');
+    return data;
+  };
+  if (!read(await supabase.from('admins').select('user_id').eq('user_id', session.user.id).maybeSingle())) fail(403, 'Admin sign-in required');
+  const rows = read(
+    await supabase.from('contact_messages').select('id, name, email, phone, service_type, message, created_at').order('created_at', { ascending: false }).limit(INQUIRY_LIMIT)
   );
   return { success: true, messages: rows };
 });

@@ -1,6 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { toast } from 'react-toastify';
-import api from '../services/api';
+import api, { INQUIRY_LIMIT } from '../services/api';
+
+const LOAD_ERRORS = {
+  0: 'Could not connect. Please try again.',
+  401: 'Your session has expired. Please sign in again.',
+  403: 'You do not have admin access.',
+};
+export const loadError = (error) => LOAD_ERRORS[error?.response?.status] || 'Failed to load inquiries';
 
 // Customer text is rendered as React text nodes only, never as HTML.
 export const InquiriesList = ({ loading, error, messages }) => {
@@ -15,6 +22,9 @@ export const InquiriesList = ({ loading, error, messages }) => {
   return (
     <div className="sm:p-6">
       <h2 className="text-2xl font-bold text-primary mb-4">Inquiries</h2>
+      {messages.length >= INQUIRY_LIMIT && (
+        <p className="mb-4 text-sm text-gray-600">Only the newest {INQUIRY_LIMIT} inquiries are shown. Older ones may exist.</p>
+      )}
       {error ? (
         <div role="alert" className="bg-white rounded-lg shadow text-center py-8 px-4 text-red-600">{error}</div>
       ) : messages.length === 0 ? (
@@ -46,8 +56,9 @@ const InquiriesManagement = () => {
       .then((response) => setState({ loading: false, error: null, messages: response.data.messages }))
       .catch((error) => {
         console.error('Error fetching inquiries:', error);
-        toast.error('Failed to load inquiries');
-        setState({ loading: false, error: 'Failed to load inquiries', messages: [] });
+        const message = loadError(error);
+        toast.error(message);
+        setState({ loading: false, error: message, messages: [] });
       });
   }, []);
 
