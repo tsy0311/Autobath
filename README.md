@@ -73,9 +73,9 @@ This starts the frontend on `http://localhost:5173`.
 ### Frontend Features
 - **Responsive Design** - Works on all devices
 - **Shopping Cart** - Add/remove products, quantity management
-- **Contact Form** - Send inquiries, saved to the database (no email is sent)
+- **Contact Form** - Send inquiries, saved to the database (the owner gets an alert email once email alerts are set up)
 - **Product Catalog** - Browse products by category
-- **Order Checkout** - Place an order with a payment receipt, saved to the database (no email is sent)
+- **Order Checkout** - Place an order with a payment receipt, saved to the database (no email to the customer; the owner gets an alert email once email alerts are set up)
 
 ## 🎨 Customization
 

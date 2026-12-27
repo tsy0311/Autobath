@@ -1,6 +1,7 @@
 # Changelog - AUTOBATH Website
 
 ## 2026-12-27
+- Email alert to the owner for each new inquiry and order (Supabase trigger, edge function `email-alert`, Resend). Not live until the steps in `supabase/migrations/README.md` are done.
 - Admin login: added "Forgot password?" (emailed Supabase reset link, `/admin/reset-password`). Admin pages are sent with `X-Robots-Tag: noindex`.
 - Removed the unused Express backend (`backend/`). Backend commands in older entries below no longer apply.
 

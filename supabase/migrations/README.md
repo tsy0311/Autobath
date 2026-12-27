@@ -49,3 +49,35 @@ do not schedule cleanup without approval. Reverting the migration requires resto
 booking trigger/policy and booked_slots definitions, dropping expiry guard/columns and throttle
 functions/triggers/indexes. Already cancelled rows must be reviewed individually, never blindly
 restored. No order or stock migration is involved.
+
+## 0006 draft: email alerts for new inquiries and orders
+
+A new `contact_messages` or `orders` row adds one `email_alerts` row and posts its id through
+`pg_net` to the edge function `email-alert`, which sends the alert with Resend. The email holds the
+type, the date and the admin link only. Rows that exist before the migration get no alert.
+
+If the send fails, the customer's row stays and the alert stays unsent. It is retried, at most once
+per 5 minutes, when the next inquiry or order arrives (or every 10 minutes with the optional
+`pg_cron` job at the end of the migration), for up to 23 hours. After that it is not retried: find
+such rows with `select * from public.email_alerts where sent_at is null`.
+
+Without a verified domain, Resend delivers from `onboarding@resend.dev` only to the Resend account
+owner's own address.
+
+### Go live (each step needs the owner's approval)
+
+1. Create a Resend account with the address that should receive the alerts, and an API key that can
+   only send.
+2. Generate a long random value (`openssl rand -hex 32`). It is the shared secret in steps 3 and 5.
+3. Set the edge function secrets (Dashboard, Edge Functions, Secrets): `RESEND_API_KEY`,
+   `EMAIL_ALERT_TO` (the Resend account address), `EMAIL_ALERT_SECRET`, `ADMIN_URL` (the live
+   `https://.../admin/dev` address). Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+4. Deploy: `supabase functions deploy email-alert --no-verify-jwt`. Always keep that flag.
+5. In Vault, create `email_alert_url` (`https://<project-ref>.supabase.co/functions/v1/email-alert`)
+   and `email_alert_secret` (the value from step 2).
+6. Back up, then run `20261227140000_0006_email_alerts.sql` in the SQL editor and record it in the
+   migration history. Do not use a plain `supabase db push` without first checking that it would not
+   also apply 0005 or another pending file.
+7. Send one test inquiry. Check the inbox (and spam), then `public.email_alerts.sent_at`.
+
+To undo: run `supabase/rollbacks/20261227140000_0006_email_alerts.sql`, then delete the function.

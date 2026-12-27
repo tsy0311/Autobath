@@ -52,10 +52,11 @@ test('expiry maintenance is not accessible to visitors', async () => {
 });
 test('migration leaves historical pending bookings unchanged', async () => {
   const { migration, MIGRATIONS } = await import('./db.mjs');
-  const db = await freshDb({upTo:MIGRATIONS.length-1});
+  const hold = MIGRATIONS.findIndex((f) => f.includes('_0005_'));
+  const db = await freshDb({upTo:hold});
   try {
     await as(db,'anon',`insert into public.bookings(customer_name,customer_email,date,time_slot,created_at) values ('Legacy','legacy@example.com',${openDay(3)},'13:00',now()-interval '5 days')`);
-    await db.exec(migration(MIGRATIONS.at(-1)));
+    await db.exec(migration(MIGRATIONS[hold]));
     assert.deepEqual((await db.query('select status,expires_at from public.bookings')).rows,[{status:'pending',expires_at:null}]);
     assert.equal((await as(db,'service_role','select public.expire_booking_holds() as n')).rows[0].n,0);
     assert.equal((await as(db,'anon',`select * from public.booked_slots(${openDay(3)})`)).rows.length,1);
