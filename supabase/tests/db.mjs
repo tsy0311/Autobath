@@ -30,6 +30,23 @@ grant usage on schema public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+-- Stand-ins for Vault, pg_net and pg_cron, with their real signatures.
+create schema vault;
+create table vault.decrypted_secrets (name text, decrypted_secret text);
+create schema net;
+create table net.requests (id bigserial primary key, url text, body jsonb, headers jsonb);
+create function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+    headers jsonb default '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds int default 5000)
+  returns bigint language sql as
+  'insert into net.requests (url, body, headers) values ($1, $2, $4) returning id';
+create schema cron;
+create table cron.job (jobid bigserial primary key, schedule text, command text, jobname text unique);
+create table cron.job_run_details (jobid bigint, runid bigserial, command text, status text, return_message text,
+  start_time timestamptz, end_time timestamptz);
+create function cron.schedule(job_name text, schedule text, command text) returns bigint language sql as
+  'insert into cron.job (jobname, schedule, command) values ($1, $2, $3) returning jobid';
+create function cron.unschedule(job_id bigint) returns boolean language sql as
+  'with d as (delete from cron.job where jobid = $1 returning 1) select exists (select 1 from d)';
 `;
 
 // Every migration, in the order `supabase db push` replays them (by version prefix).
