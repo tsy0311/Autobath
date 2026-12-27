@@ -10,9 +10,10 @@ if (!url || !key) {
   console.error('Missing REACT_APP_SUPABASE_URL or REACT_APP_SUPABASE_KEY');
 }
 
-export const supabase = createClient(url || 'http://localhost', key || 'missing', {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
-});
+export const makeClient = (auth) => createClient(url || 'http://localhost', key || 'missing', { auth });
+
+// Implicit flow so a password reset link also works in a browser other than the one that asked for it.
+export const supabase = makeClient({ persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'implicit' });
 
 export const PRODUCT_BUCKET = 'product-images';
 export const PROOF_BUCKET = 'payment-proofs';
