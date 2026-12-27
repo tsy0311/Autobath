@@ -1,14 +1,12 @@
 {
   "name": "autobath-website",
   "version": "1.0.0",
-  "description": "AUTOBATH Car Detailing Website - Frontend and Backend",
-  "main": "server.js",
+  "description": "AUTOBATH Car Detailing Website",
   "scripts": {
-    "dev": "concurrently \"npm run server\" \"npm run client\"",
-    "server": "cd backend && npm run dev",
+    "dev": "cd frontend && npm start",
     "client": "cd frontend && npm start",
     "build": "cd frontend && npm run build",
-    "install-all": "npm install && cd backend && npm install && cd ../frontend && npm install"
+    "install-all": "npm install && cd frontend && npm install"
   },
   "keywords": [
     "car-detailing",
@@ -18,9 +16,6 @@
   ],
   "author": "AUTOBATH",
   "license": "MIT",
-  "devDependencies": {
-    "concurrently": "^8.2.2"
-  },
   "dependencies": {
     "all": "^0.0.0",
     "ngrok": "^5.0.0-beta.2"
