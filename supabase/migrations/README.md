@@ -84,9 +84,21 @@ owner's own address.
    `https://.../admin/dev` address). Supabase provides `SUPABASE_URL` and `SUPABASE_SECRET_KEYS`.
    Check that the project has a secret key named `default`: Dashboard, Settings, API Keys, tab
    "Publishable and secret API keys", lists it under secret keys (create the keys there if the project
-   has none; the legacy keys keep working). Also check that Edge Functions, Secrets lists
-   `SUPABASE_SECRET_KEYS`. Do not copy the key anywhere.
+   has none; the legacy keys keep working). Functions receive it in `SUPABASE_SECRET_KEYS` by default;
+   the Secrets page may not list it, and the test in step 4 checks it. Do not copy the key anywhere.
 4. Deploy: `supabase functions deploy email-alert --no-verify-jwt`. Always keep that flag.
+   Then test the configuration. This sends no email and prints no secret. Run it, paste the value
+   from step 2 and press Enter (nothing is shown):
+
+   ```sh
+   read -rs S; printf 'x-alert-secret: %s' "$S" | curl -sS -H @- -d '{}' -w ' %{http_code}\n' \
+     https://<project-ref>.supabase.co/functions/v1/email-alert; unset S
+   ```
+
+   `bad request 400` is the pass: the secret matches and every setting the function needs is present.
+   `not configured 500` means a setting or the `default` secret key is missing (the function's logs
+   name it). `unauthorised 401` means the pasted value does not match `EMAIL_ALERT_SECRET`, or that
+   secret is not set. Do not run step 7 until you see the pass.
 5. Enable the `pg_cron` and `pg_net` extensions (both required), then run the access check below.
 6. In Vault, create `email_alert_url` (`https://<project-ref>.supabase.co/functions/v1/email-alert`)
    and `email_alert_secret` (the value from step 2).
@@ -101,7 +113,9 @@ owner's own address.
    health query.
 
 To undo: run `supabase/rollbacks/20261227140000_0006_email_alerts.sql` (it also removes both
-jobs), then delete the function and the two Vault secrets.
+jobs), then mark the migration as not applied, from the linked repository root:
+`supabase migration repair --status reverted 20261227140000 --remote`
+Then delete the function and the two Vault secrets.
 
 ### Access check
 

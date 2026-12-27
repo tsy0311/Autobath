@@ -41,7 +41,7 @@ create function net.http_post(url text, body jsonb default '{}'::jsonb, params j
   'insert into net.requests (url, body, headers) values ($1, $2, $4) returning id';
 create schema cron;
 create table cron.job (jobid bigserial primary key, schedule text, command text, jobname text unique);
-create table cron.job_run_details (jobid bigint, runid bigserial, status text, return_message text,
+create table cron.job_run_details (jobid bigint, runid bigserial, command text, status text, return_message text,
   start_time timestamptz, end_time timestamptz);
 create function cron.schedule(job_name text, schedule text, command text) returns bigint language sql as
   'insert into cron.job (jobname, schedule, command) values ($1, $2, $3) returning jobid';

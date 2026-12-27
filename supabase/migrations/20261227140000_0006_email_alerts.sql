@@ -102,7 +102,7 @@ select cron.schedule('send-email-alerts', '* * * * *', 'select public.send_email
 -- pg_cron never cleans its run history: drop the send job's own runs after 7 days.
 select cron.schedule('email-alerts-history-cleanup', '17 3 * * *', $$
   delete from cron.job_run_details
-    where jobid in (select jobid from cron.job where jobname = 'send-email-alerts')
+    where command = 'select public.send_email_alerts()'
       and coalesce(end_time, start_time) < now() - interval '7 days'
 $$);
 

@@ -249,14 +249,18 @@ test('a missing or broken secret key is "not configured", with no fall-back and 
 test('the daily cleanup deletes only the send job\'s own runs older than 7 days', async () => {
   const s = await setup();
   await s.db.exec(`select cron.schedule('someone-else', '0 0 * * *', 'select 1')`);
-  await s.db.exec(`insert into cron.job_run_details (jobid, status, start_time, end_time)
-    select j.jobid, a.label, now() - a.age, case when a.ended then now() - a.age end
+  await s.db.exec(`insert into cron.job_run_details (jobid, command, status, start_time, end_time)
+    select j.jobid, j.command, a.label, now() - a.age, case when a.ended then now() - a.age end
     from cron.job j cross join (values ('old', interval '8 days', true), ('old, never ended', interval '8 days', false),
       ('new', interval '6 days', true)) a(label, age, ended)`);
+  // An old run of the send job under an earlier job number (undone, then run again).
+  await s.db.exec(`insert into cron.job_run_details (jobid, command, status, start_time)
+    values (999, 'select public.send_email_alerts()', 'old number', now() - interval '8 days')`);
   const { rows: [job] } = await s.db.query(`select command from cron.job where jobname = 'email-alerts-history-cleanup'`);
   await s.db.exec(job.command);
   const { rows } = await s.db.query(`select j.jobname, count(*)::int as n from cron.job_run_details d
     join cron.job j using (jobid) group by 1 order by 1`);
   assert.deepEqual(rows, [{ jobname: 'email-alerts-history-cleanup', n: 3 }, { jobname: 'send-email-alerts', n: 1 },
     { jobname: 'someone-else', n: 3 }]);
+  assert.equal(await s.count('cron.job_run_details where jobid = 999'), 0);
 });
