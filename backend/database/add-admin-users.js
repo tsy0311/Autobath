@@ -36,7 +36,7 @@ db.serialize(() => {
 
       if (!row) {
         // Create default admin user
-        const defaultPassword = 'admin123'; // Change this in production!
+        const defaultPassword = process.env.ADMIN_INITIAL_PASSWORD || require('crypto').randomBytes(12).toString('base64url'); // set ADMIN_INITIAL_PASSWORD to choose your own
         const hashedPassword = await bcrypt.hash(defaultPassword, 10);
 
         db.run(`
@@ -49,7 +49,7 @@ db.serialize(() => {
           }
           console.log('✅ Default admin user created successfully');
           console.log('📧 Username: admin');
-          console.log('🔑 Password: admin123');
+          console.log(process.env.ADMIN_INITIAL_PASSWORD ? '🔑 Password: (from ADMIN_INITIAL_PASSWORD)' : '🔑 One-time password: ' + defaultPassword);
           console.log('⚠️  IMPORTANT: Change the default password after first login!');
           db.close();
         });

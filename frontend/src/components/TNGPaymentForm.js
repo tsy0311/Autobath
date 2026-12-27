@@ -116,7 +116,7 @@ const TNGPaymentForm = ({ orderData, onSuccess, onError, onCancel }) => {
           payment_method: 'tng',
           delivery_option: deliveryOption
         });
-        toast.success('Order submitted successfully! We will verify your payment and reduce stock once confirmed.');
+        toast.success(`Order ${orderResponse.data.order.id} submitted! We will verify your payment shortly. Keep this order number.`, { autoClose: 12000 });
         
         // Pass success data back
         onSuccess({

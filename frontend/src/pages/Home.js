@@ -1,9 +1,16 @@
+import homeImage0 from '../img/professional-car-detailing.jpg';
+import homeImage1 from '../img/g63.jpg';
+import homeImage2 from '../img/mers.jpeg';
+import homeImage3 from '../img/shop.jpg';
+import homeImage4 from '../img/autobathCafe.PNG';
 
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { 
-  FaArrowRight, FaCalendarAlt, FaCar, FaTruck, FaTools, FaSprayCan, FaStar
+  FaArrowRight, FaCalendarAlt, FaCar, FaTruck, FaTools, FaSprayCan, FaStar, FaInstagram
 } from 'react-icons/fa';
+import { SiShopee } from 'react-icons/si';
+import { PRODUCT_CATEGORIES, SHOPEE_SHOP_URL, INSTAGRAM_URL, INSTAGRAM_HANDLE } from '../constants/shop';
 
 const Home = () => {
 
@@ -33,7 +40,7 @@ const Home = () => {
       <section className="relative min-h-[70vh] sm:min-h-[80vh] md:min-h-[90vh] flex flex-col items-center justify-center text-white text-center overflow-hidden">
         <div className="absolute inset-0 z-0">
           <img 
-            src={require('../img/professional-car-detailing.jpg')} 
+            src={homeImage0}
             alt="Professional car detailing service"
             loading="eager"
             className="w-full h-full object-cover"
@@ -296,6 +303,41 @@ const Home = () => {
       </section>
 
 
+      {/* Shop products: same catalogue as the Shopee store */}
+      <section className="py-12 sm:py-16 md:py-20 bg-gray-50" aria-labelledby="shop-heading">
+        <div className="container px-4">
+          <div className="section-title">
+            <h2 id="shop-heading">{"Shop Car Care Products"}</h2>
+            <p>{"The brushes, towels, foam cannons and chemicals we use in the shop. Order here or on Shopee."}</p>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-8">
+            {PRODUCT_CATEGORIES.map((c) => (
+              <Link
+                key={c.name}
+                to={`/products?category=${encodeURIComponent(c.name)}`}
+                className="block bg-white rounded-xl p-4 border border-gray-200 hover:border-secondary hover:shadow-lg transition-all"
+              >
+                <span className="block font-bold text-primary text-sm sm:text-base mb-1">{c.name}</span>
+                <span className="block text-xs sm:text-sm text-gray-600 leading-snug">{c.blurb}</span>
+              </Link>
+            ))}
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <Link to="/products" className="btn inline-flex items-center justify-center gap-2">
+              {"Browse all products"} <FaArrowRight />
+            </Link>
+            <a
+              href={SHOPEE_SHOP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#ee4d2d] text-white font-semibold hover:opacity-90"
+            >
+              <SiShopee /> {"Visit our Shopee store"}
+            </a>
+          </div>
+        </div>
+      </section>
+
       {/* Instagram Feeds (3 posts) */}
       <section className="py-12 sm:py-16 md:py-20 bg-white">
         <div className="container">
@@ -311,8 +353,8 @@ const Home = () => {
               className="group block bg-white rounded-2xl overflow-hidden shadow-lg border-2 border-secondary/10 transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl hover:border-secondary"
             >
               <div className="relative w-full h-64 bg-gray-100 overflow-hidden">
-                <img
-                  src={require('../img/g63.jpg')}
+                <img loading="lazy" decoding="async"
+                  src={homeImage1}
                   alt="AUTOBATH car detailing reel"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
@@ -329,8 +371,8 @@ const Home = () => {
               className="group block bg-white rounded-2xl overflow-hidden shadow-lg border-2 border-secondary/10 transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl hover:border-secondary"
             >
               <div className="relative w-full h-64 bg-gray-100 overflow-hidden">
-                <img
-                  src={require('../img/mers.jpeg')}
+                <img loading="lazy" decoding="async"
+                  src={homeImage2}
                   alt="AUTOBATH premium detailing reel"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
@@ -347,8 +389,8 @@ const Home = () => {
               className="group block bg-white rounded-2xl overflow-hidden shadow-lg border-2 border-secondary/10 transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl hover:border-secondary"
             >
               <div className="relative w-full h-64 bg-gray-100 overflow-hidden">
-                <img
-                  src={require('../img/shop.jpg')}
+                <img loading="lazy" decoding="async"
+                  src={homeImage3}
                   alt="AUTOBATH ceramic coating reel"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
@@ -359,12 +401,12 @@ const Home = () => {
           </div>
           <div className="text-center mt-8">
             <a
-              href="https://www.instagram.com/autobath_my/"
+              href={INSTAGRAM_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 text-primary font-semibold hover:text-secondary transition-colors"
             >
-              Follow us on Instagram @autobath_my
+              <FaInstagram /> Follow us on Instagram {INSTAGRAM_HANDLE}
             </a>
           </div>
         </div>
@@ -376,8 +418,8 @@ const Home = () => {
           {/* Horizontal Bar - 224px height matching logo */}
           <div className="h-56 w-full mb-16 flex items-center justify-center" style={{ backgroundColor: '#222222' }}>
             {/* Logo centered in the bar */}
-            <img 
-              src={require('../img/autobathCafe.PNG')} 
+            <img loading="lazy" decoding="async" 
+              src={homeImage4}
               alt="AUTOBATH Cafe Logo" 
               className="h-56 w-auto"
               onError={(e) => {

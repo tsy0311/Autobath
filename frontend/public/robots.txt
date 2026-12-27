@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /cart
+Disallow: /quick-booking/
+Sitemap: https://autobath.co/sitemap.xml

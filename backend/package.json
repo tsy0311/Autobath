@@ -18,7 +18,7 @@
     "update:descriptions": "node database/update-product-descriptions.js",
     "update:all": "node database/update-live-all-improvements.js",
     "update:brands": "node database/update-product-brands.js",
-    "test": "echo \"No tests specified\" && exit 0"
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "axios": "^1.12.2",

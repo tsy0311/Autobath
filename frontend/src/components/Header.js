@@ -120,13 +120,24 @@ const Header = () => {
                 >
                   {"Gallery"}
                 </Link>
-                <Link 
-                  to="/my-bookings"
+                <a
+                  href="https://shopee.com.my/autobath_my"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="block text-sm text-gray-700 hover:text-secondary transition-colors py-2 px-3 rounded hover:bg-white"
                   onClick={closeMenu}
                 >
-                  {"Track Bookings"}
-                </Link>
+                  {"Shopee Store"}
+                </a>
+                <a
+                  href="https://www.instagram.com/autobath_my/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block text-sm text-gray-700 hover:text-secondary transition-colors py-2 px-3 rounded hover:bg-white"
+                  onClick={closeMenu}
+                >
+                  {"Instagram @autobath_my"}
+                </a>
               </div>
             </div>
 

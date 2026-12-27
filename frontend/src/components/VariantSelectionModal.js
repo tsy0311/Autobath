@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { FaTimes, FaCheck } from 'react-icons/fa';
+import { getImageUrl } from '../utils/imageUtils';
+
+const variantInStock = (v) => v.is_available !== false && !(v.stock !== undefined && v.stock !== null && v.stock <= 0);
 
 const VariantSelectionModal = ({ isOpen, onClose, product, onAddToCart }) => {
   const [selectedVariant, setSelectedVariant] = useState(null);
@@ -71,21 +74,31 @@ const VariantSelectionModal = ({ isOpen, onClose, product, onAddToCart }) => {
               product.colors.map((variant) => (
                 <div
                   key={variant.id}
-                  className={`p-3 border-2 rounded-lg cursor-pointer transition-all mb-3 ${
+                  className={`p-3 border-2 rounded-lg transition-all mb-3 ${
+                    !variantInStock(variant) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                  } ${
                     selectedVariant?.id === variant.id
                       ? 'border-secondary bg-secondary/5'
                       : 'border-gray-200 hover:border-gray-300'
                   }`}
-                  onClick={() => setSelectedVariant(variant)}
+                  onClick={() => variantInStock(variant) && setSelectedVariant(variant)}
+                  aria-disabled={!variantInStock(variant)}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      {variant.color_image_url && (
-                        <div 
-                          className="w-8 h-8 rounded-full border-2 border-gray-300"
-                          style={{ backgroundColor: variant.color_code || '#ccc' }}
+                      {variant.color_image_url ? (
+                        <img
+                          src={getImageUrl(variant.color_image_url)}
+                          alt={variant.color_name}
+                          loading="lazy"
+                          className="w-10 h-10 rounded-lg object-cover border border-gray-200"
                         />
-                      )}
+                      ) : variant.color_code ? (
+                        <div
+                          className="w-8 h-8 rounded-full border-2 border-gray-300"
+                          style={{ backgroundColor: variant.color_code }}
+                        />
+                      ) : null}
                       <div>
                         <p className="font-medium text-gray-900">{variant.color_name}</p>
                         <p className="text-sm text-gray-600">

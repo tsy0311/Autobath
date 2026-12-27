@@ -397,7 +397,7 @@ const createDefaultAdmin = () => {
 
       // Create default admin user
       try {
-        const defaultPassword = 'admin123';
+        const defaultPassword = process.env.ADMIN_INITIAL_PASSWORD || require('crypto').randomBytes(12).toString('base64url');
         const hashedPassword = await bcrypt.hash(defaultPassword, 10);
 
         db.run(`
@@ -410,7 +410,7 @@ const createDefaultAdmin = () => {
           }
           console.log('✅ Default admin user created successfully');
           console.log('📧 Username: admin');
-          console.log('🔑 Password: admin123');
+          console.log(process.env.ADMIN_INITIAL_PASSWORD ? '🔑 Password: (from ADMIN_INITIAL_PASSWORD)' : '🔑 One-time password: ' + defaultPassword);
           console.log('⚠️  IMPORTANT: Change the default password after first login!');
           resolve();
         });

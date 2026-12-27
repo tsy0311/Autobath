@@ -58,7 +58,7 @@ const GalleryPreview = () => {
               <div className="relative h-80 overflow-hidden">
                 {/* Before Image */}
                 <div className="absolute inset-0 transition-opacity duration-700 group-hover:opacity-0">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={work.before}
                     alt={`${work.title} - Before`}
                     className="w-full h-full object-cover"
@@ -72,7 +72,7 @@ const GalleryPreview = () => {
                 
                 {/* After Image */}
                 <div className="absolute inset-0 opacity-0 transition-opacity duration-700 group-hover:opacity-100">
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={work.after}
                     alt={`${work.title} - After`}
                     className="w-full h-full object-cover"
