@@ -43,7 +43,7 @@ AutoBath/
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js (v18 or higher)
+- Node.js (v22.12 or higher)
 - npm or yarn
 - Git
 
@@ -55,47 +55,27 @@ AutoBath/
    cd carwash
    ```
 
-2. **Quick Setup (Automated):**
-   ```bash
-   # Windows
-   setup.bat
-   
-   # Mac/Linux
-   chmod +x setup.sh
-   ./setup.sh
-   ```
-
-3. **Manual Setup:**
+2. **Setup:**
    ```bash
    # Install all dependencies
    npm run install-all
-   
-   # Create environment files
-   # See SETUP_OTHER_DEVICE.md for detailed instructions
    ```
 
-4. **Start the development server:**
+3. **Start the development server:**
    ```bash
    npm run dev
    ```
 
 This starts the frontend on `http://localhost:5173`.
 
-### 🖥️ Running on Other Devices
-
-For detailed instructions on setting up the project on any device, see:
-- **[SETUP_OTHER_DEVICE.md](SETUP_OTHER_DEVICE.md)** - Complete setup guide
-- **[QUICK_DEPLOY.md](QUICK_DEPLOY.md)** - Quick deployment guide
-- **[DEPLOYMENT.md](DEPLOYMENT.md)** - Full deployment documentation
-
 ## 📱 Features Overview
 
 ### Frontend Features
 - **Responsive Design** - Works on all devices
 - **Shopping Cart** - Add/remove products, quantity management
-- **Contact Form** - Send inquiries with email notifications
+- **Contact Form** - Send inquiries, saved to the database (no email is sent)
 - **Product Catalog** - Browse products by category
-- **Order Checkout** - Complete order process with email confirmation
+- **Order Checkout** - Place an order with a payment receipt, saved to the database (no email is sent)
 
 ## 🎨 Customization
 

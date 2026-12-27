@@ -8,6 +8,7 @@ import Header from './components/Header';
 import Footer from './components/Footer';
 import FloatingBookButton from './components/FloatingBookButton';
 import ScrollToTop from './components/ScrollToTop';
+import CanonicalUrl from './components/CanonicalUrl';
 import ProtectedRoute from './components/ProtectedRoute';
 import Home from './pages/Home';
 import Products from './pages/Products';
@@ -34,6 +35,7 @@ function App() {
       <CartProvider>
           <div className="App">
           <ScrollToTop />
+          <CanonicalUrl />
           <Routes>
             {/* Public Routes with Header/Footer */}
             <Route path="/" element={<><Header /><Home /><Footer /><FloatingBookButton /></>} />
