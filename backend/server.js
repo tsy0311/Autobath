@@ -31,9 +31,6 @@ const paymentRoutes = require('./routes/payments');
 const { initDatabase } = require('./database/init');
 const { verifyEmailTransport } = require('./services/emailService');
 
-// Import fix script
-const { exec } = require('child_process');
-
 const app = express();
 const PORT = process.env.PORT || 5001;
 
@@ -90,8 +87,6 @@ const allowedOrigins = [
   process.env.FRONTEND_URL || 'http://localhost:3000',
   'https://autobath.co',
   'https://www.autobath.co',
-  'https://autobath-frontend-arbl.onrender.com',
-  'https://autobath-website.onrender.com',
   'http://localhost:3000'
 ];
 
@@ -249,33 +244,6 @@ app.post('/api/_email/test', authenticateToken, requireAdmin, async (req, res) =
       hasCredentials: !!(process.env.EMAIL_USER && process.env.EMAIL_PASS)
     });
   }
-});
-
-// Admin endpoint to fix live website (complete sync with localhost data)
-app.post('/api/admin/fix-live-website', authenticateToken, requireAdmin, (req, res) => {
-  console.log('🔧 Admin requested complete live website sync...');
-  
-  exec('node database/sync-live-with-localhost-complete.js', { cwd: __dirname }, (error, stdout, stderr) => {
-    if (error) {
-      console.error('Error running fix script:', error);
-      return res.status(500).json({ 
-        success: false, 
-        error: error.message,
-        stderr: stderr
-      });
-    }
-    
-    console.log('Fix script output:', stdout);
-    if (stderr) {
-      console.error('Fix script stderr:', stderr);
-    }
-    
-    res.json({ 
-      success: true, 
-      message: 'Complete live website sync completed successfully',
-      output: stdout
-    });
-  });
 });
 
 // Serve static files from React build in production
