@@ -5,17 +5,15 @@ import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext';
 import { ForgotPassword, ResetPassword } from '../pages/PasswordReset';
 import { BAD_LINK, LINK_UNCHECKED, NO_CONNECTION, NO_LINK, RATE_LIMITED, SENT, openRecovery, requestReset, setNewPassword, takeRecoveryLink } from './passwordReset';
-import { supabase } from './supabase';
+import { SUPABASE_KEY, SUPABASE_URL, supabase } from './supabase';
 import vercel from '../../vercel.json';
 
-// Real supabase-js; only fetch is replaced.
+// Real code and supabase-js; only fetch is replaced.
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const user = { id: '00000000-0000-0000-0000-000000000001', email: 'admin@example.test' };
-const session = (method) => {
-  const claims = { sub: user.id, exp: 4102444800, amr: [{ method, timestamp: 1 }] };
-  return { access_token: `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c2ln`, refresh_token: 'r' };
-};
-const tokens = session('otp');
+const jwt = (claims) => `e30.${Buffer.from(JSON.stringify({ sub: user.id, exp: 4102444800, ...claims })).toString('base64url')}.c2ln`;
+const session = (method) => jwt({ amr: [{ method, timestamp: 1 }] });
+const token = session('otp');
 const stub = (handler) => {
   const fetch = vi.fn(async (url, init) => handler(String(url), init));
   vi.stubGlobal('fetch', fetch);
@@ -63,7 +61,7 @@ describe('the emailed link', () => {
 
   test('recovery tokens are taken and removed from the address', () => {
     const { result, history } = take('#access_token=a&refresh_token=b&type=recovery');
-    expect(result).toEqual({ tokens: { access_token: 'a', refresh_token: 'b' } });
+    expect(result).toEqual({ token: 'a' });
     expect(history.replaceState).toHaveBeenCalledWith(null, '', path);
   });
 
@@ -83,19 +81,39 @@ describe('the emailed link', () => {
     expect(await openRecovery(session(method))).toEqual({ error: BAD_LINK });
   });
 
-  test('a rejected session is a bad link', async () => {
-    stub(refused(403, 'session_not_found'));
-    expect(await openRecovery(tokens)).toEqual({ error: BAD_LINK });
-  });
-
-  test('no answer while checking the link', async () => {
-    stub(offline);
-    expect(await openRecovery(tokens)).toEqual({ error: LINK_UNCHECKED });
-  });
-
-  test('never becomes the stored admin session', async () => {
+  test.each([
+    ['missing', {}],
+    ['a string', { amr: 'otp' }],
+    ['a null entry', { amr: [null] }],
+    ['a null entry beside a good one', { amr: [null, { method: 'otp' }] }],
+  ])('amr %s is a bad link', async (_name, claims) => {
     stub(() => reply(user));
-    expect((await openRecovery(tokens)).client).toBeDefined();
+    expect(await openRecovery(jwt(claims))).toEqual({ error: BAD_LINK });
+  });
+
+  test('a token that is not a JWT is never sent', async () => {
+    const fetch = stub(() => reply(user));
+    expect(await openRecovery('a\nb')).toEqual({ error: BAD_LINK });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test.each([403, 429, 500])('a %s answer is a bad link', async (status) => {
+    stub(refused(status, 'refused'));
+    expect(await openRecovery(token)).toEqual({ error: BAD_LINK });
+  });
+
+  test.each([['no answer', offline], ['gateway down', refused(503)]])('%s while checking the link', async (_name, handler) => {
+    stub(handler);
+    expect(await openRecovery(token)).toEqual({ error: LINK_UNCHECKED });
+  });
+
+  test('the token goes only to the Auth server, in a header', async () => {
+    const fetch = stub(() => reply(user));
+    expect(await openRecovery(token)).toEqual({ token });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe(`${SUPABASE_URL}/auth/v1/user`);
+    expect(init.headers).toMatchObject({ apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` });
+    expect(init.redirect).toBe('error');
     expect((await supabase.auth.getSession()).data.session).toBeNull();
   });
 });
@@ -104,36 +122,47 @@ describe('setting the password', () => {
   const good = 'a-long-new-password';
   const open = async (handler) => {
     const fetch = stub((url, init) => (init?.method === 'GET' ? reply(user) : handler(url, init)));
-    const { client } = await openRecovery(tokens);
-    return { client, fetch };
+    await openRecovery(token);
+    return { fetch };
   };
 
   test.each([['short', 'short'], [good, `${good}x`]])('%s / %s is refused without a request', async (a, b) => {
-    const { client, fetch } = await open(() => reply({}));
+    const { fetch } = await open(() => reply({}));
     fetch.mockClear();
-    expect((await setNewPassword(client, a, b)).ok).toBe(false);
+    expect((await setNewPassword(token, a, b)).ok).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
   });
 
   test('success changes it and signs out every session', async () => {
-    const { client, fetch } = await open((url) => (url.includes('/logout') ? new Response(null, { status: 204 }) : reply(user)));
-    expect(await setNewPassword(client, good, good)).toEqual({ ok: true, message: 'Password changed. Please sign in.' });
+    const { fetch } = await open((url) => (url.includes('/logout') ? new Response(null, { status: 204 }) : reply(user)));
+    expect(await setNewPassword(token, good, good)).toEqual({ ok: true, message: 'Password changed. Please sign in.' });
     expect(fetch.mock.calls.map(([u]) => String(u)).join()).toContain('/logout?scope=global');
   });
 
   test('failed sign-out is reported', async () => {
-    const { client } = await open((url) => (url.includes('/logout') ? reply({}, 500) : reply(user)));
-    expect(await setNewPassword(client, good, good)).toMatchObject({ ok: true, warning: true });
+    await open((url) => (url.includes('/logout') ? reply({}, 500) : reply(user)));
+    expect(await setNewPassword(token, good, good)).toMatchObject({ ok: true, warning: true });
   });
 
   test.each([401, 403, 404])('sign-out answered %s is not reported as done', async (status) => {
-    const { client } = await open((url) => (url.includes('/logout') ? reply({}, status) : reply(user)));
-    expect(await setNewPassword(client, good, good)).toMatchObject({ ok: true, warning: true });
+    await open((url) => (url.includes('/logout') ? reply({}, status) : reply(user)));
+    expect(await setNewPassword(token, good, good)).toMatchObject({ ok: true, warning: true });
+  });
+
+  test.each([
+    [429, 'over_request_rate_limit', RATE_LIMITED],
+    [500, 'unexpected_failure', 'Failed to change password'],
+    [503, 'x', NO_CONNECTION],
+    [422, 'same_password', 'refused'],
+    [422, 'weak_password', 'refused'],
+  ])('a %s %s answer keeps its message', async (status, code, message) => {
+    await open(() => reply({ code, message: 'refused' }, status));
+    expect(await setNewPassword(token, good, good)).toEqual({ ok: false, message });
   });
 
   test('expired session', async () => {
-    const { client } = await open(refused(403, 'session_not_found'));
-    expect(await setNewPassword(client, good, good)).toEqual({ ok: false, expired: true, message: BAD_LINK });
+    await open(refused(403, 'session_not_found'));
+    expect(await setNewPassword(token, good, good)).toEqual({ ok: false, expired: true, message: BAD_LINK });
   });
 });
 

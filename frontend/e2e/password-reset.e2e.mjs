@@ -16,16 +16,17 @@ const LINK = `${BASE}/admin/reset-password#access_token=${token}&refresh_token=r
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
 const errors = [];
 
-async function newPage() {
+async function newPage(answerAfter) {
   const context = await browser.newContext();
   const calls = [];
-  await context.route('**/*', (route) => {
+  await context.route('**/*', async (route) => {
     const u = new URL(route.request().url());
     if (['127.0.0.1', 'localhost'].includes(u.hostname)) return route.continue();
     if (u.hostname !== 'supabase.example.test') return route.abort();
-    calls.push(u.pathname + u.search);
+    if (route.request().method() !== 'OPTIONS') calls.push(`${route.request().method()} ${u.pathname}${u.search}`);
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     if (route.request().method() === 'OPTIONS' || u.pathname.endsWith('/logout')) return route.fulfill({ status: 204, headers });
+    if (answerAfter) await answerAfter;
     return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(user) });
   });
   const page = await context.newPage();
@@ -58,7 +59,22 @@ const noLink = (page) => page.getByText('To set a new password, open the reset l
   await page.getByRole('button', { name: 'Save new password' }).click();
   await page.waitForURL('**/admin/login');
   await page.getByText('Password changed. Please sign in.').waitFor();
-  check('success signs out every session and shows no warning', calls.some((c) => c.includes('/logout?scope=global')));
+  check('success reads the user, sets the password and signs out every session, with no other request',
+    calls.join() === 'GET /auth/v1/user,PUT /auth/v1/user,POST /auth/v1/logout?scope=global');
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
+  check('the token is in no storage or cookie', !stored.includes(token));
+}
+{
+  let answer;
+  const { page, calls } = await newPage(new Promise((resolve) => { answer = resolve; }));
+  await page.goto(LINK);
+  await page.getByText('Checking your reset link...').waitFor();
+  await page.getByRole('link', { name: 'Back to sign in' }).click();
+  await page.getByRole('link', { name: 'Forgot password?' }).waitFor();
+  answer();
+  await page.goBack();
+  await noLink(page).waitFor({ timeout: 3000 }).catch(() => {});
+  check('a late answer after leaving does not open the form', (await noLink(page).isVisible()) && (await form(page).count()) === 0 && calls.length === 1);
 }
 check('no page errors', errors.length === 0);
 await browser.close();

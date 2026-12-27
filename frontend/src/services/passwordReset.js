@@ -1,4 +1,4 @@
-import { makeClient, supabase } from './supabase';
+import { SUPABASE_KEY, SUPABASE_URL, supabase } from './supabase';
 
 export const SENT = 'If that email has an admin account, a reset link has been sent. Check your inbox and spam folder. If nothing arrives, wait a while before asking again.';
 export const RATE_LIMITED = 'Too many requests. Please wait a few minutes and try again.';
@@ -32,7 +32,8 @@ export function takeRecoveryLink({ pathname, search, hash }, history) {
   const h = new URLSearchParams(hash.slice(1));
   const access_token = h.get('access_token');
   const refresh_token = h.get('refresh_token');
-  if (h.get('type') === 'recovery' && access_token && refresh_token) return { tokens: { access_token, refresh_token } };
+  // The refresh token is only checked for, never kept.
+  if (h.get('type') === 'recovery' && access_token && refresh_token) return { token: access_token };
   return { error: BAD_LINK };
 }
 
@@ -41,34 +42,70 @@ export function takeRecoveryLink({ pathname, search, hash }, history) {
 // this refuses password, social and SSO sessions.
 const EMAILED = ['otp', 'recovery'];
 
-// The recovery session lives in this in-memory client only, never in the stored admin session,
-// so it cannot open the dashboard.
-export async function openRecovery(tokens) {
-  const client = makeClient({ persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'autobath-recovery' });
-  const { error } = await client.auth.setSession(tokens);
-  if (error) return { error: unreachable(error) ? LINK_UNCHECKED : BAD_LINK };
-  // The `type` in the address is not proof: decide from the session the server has just accepted.
-  const { data } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (!data?.currentAuthenticationMethods.some((m) => EMAILED.includes(m.method ?? m))) return { error: BAD_LINK };
-  return { client };
+// Anything but a well formed `amr` list that names an emailed link is refused.
+function isEmailed(token) {
+  try {
+    const { amr } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    const methods = amr.map((m) => m?.method ?? m);
+    return methods.every((m) => typeof m === 'string') && methods.some((m) => EMAILED.includes(m));
+  } catch {
+    return false;
+  }
 }
 
-export async function setNewPassword(client, password, repeat) {
+// The recovery token is only ever sent to the site's own Auth server, with plain requests: no second Supabase
+// client, so nothing stores, refreshes or listens with it, and it cannot open the dashboard.
+// Status 0 means no usable answer.
+async function auth(method, path, token, body) {
+  try {
+    const res = await fetch(`${SUPABASE_URL.replace(/\/+$/, '')}/auth/v1/${path}`, {
+      method,
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json;charset=UTF-8',
+        'X-Supabase-Api-Version': '2024-01-01', // errors then carry a string `code` and a `message`
+      },
+      body: body && JSON.stringify(body),
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    if (res.status === 204) return { ok: true, status: 204 };
+    const data = await res.json().catch(() => null);
+    if (res.ok && !data) return { ok: false, status: 0 };
+    return { ok: res.ok, status: res.status, data, code: data?.error_code ?? data?.code, message: data?.message ?? data?.msg };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+
+// No answer at all, or a gateway that could not reach the auth server (the same statuses as supabase-js).
+const noAnswer = ({ status }) => status === 0 || (status > 500 && status <= 504) || (status >= 520 && status <= 530);
+
+export async function openRecovery(token) {
+  if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return { error: BAD_LINK };
+  const res = await auth('GET', 'user', token);
+  if (noAnswer(res)) return { error: LINK_UNCHECKED };
+  // The `type` in the address is not proof: the server must accept the token, then the token says how it was made.
+  if (!res.ok || !res.data?.id || !isEmailed(token)) return { error: BAD_LINK };
+  return { token };
+}
+
+export async function setNewPassword(token, password, repeat) {
   if (password.length < MIN_PASSWORD) return { ok: false, message: `New password must be at least ${MIN_PASSWORD} characters` };
   if (password !== repeat) return { ok: false, message: 'New passwords do not match' };
 
-  const { error } = await client.auth.updateUser({ password });
-  if (error) {
-    if (unreachable(error)) return { ok: false, message: NO_CONNECTION };
-    if (error.status === 429) return { ok: false, message: RATE_LIMITED };
-    if (error.name === 'AuthSessionMissingError' || error.status === 401 || error.status === 403) return { ok: false, expired: true, message: BAD_LINK };
-    if (error.code === 'same_password' || error.code === 'weak_password') return { ok: false, message: error.message };
+  const res = await auth('PUT', 'user', token, { password });
+  if (!res.ok) {
+    if (noAnswer(res)) return { ok: false, message: NO_CONNECTION };
+    if (res.status === 429) return { ok: false, message: RATE_LIMITED };
+    if (res.status === 401 || res.status === 403 || res.code === 'session_not_found') return { ok: false, expired: true, message: BAD_LINK };
+    if ((res.code === 'same_password' || res.code === 'weak_password') && res.message) return { ok: false, message: res.message };
     return { ok: false, message: 'Failed to change password' };
   }
 
-  // client.auth.signOut() reports 401, 403 and 404 as success, so ask the server directly with this session's token.
-  const { data } = await client.auth.getSession();
-  const signedOut = data.session && !(await client.auth.admin.signOut(data.session.access_token, 'global')).error;
+  // Only 204 confirms it.
+  const signedOut = (await auth('POST', 'logout?scope=global', token)).status === 204;
   return !signedOut
     ? { ok: true, warning: true, message: 'Password changed, but we could not confirm that other devices were signed out. Sign in and sign out again.' }
     : { ok: true, message: 'Password changed. Please sign in.' };

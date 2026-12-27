@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { LINK_UNCHECKED, MIN_PASSWORD, NO_CONNECTION, NO_LINK, openRecovery, requestReset, setNewPassword, takeRecoveryLink } from '../services/passwordReset';
 
 // Taken once, as the app loads, so the tokens leave the address bar before anything renders.
-// The page takes it over when it opens, so leaving the page drops the tokens and Back cannot reopen the form.
+// The page takes it over when it opens, so leaving the page drops the token and Back cannot reopen the form.
 let fromLink = typeof window === 'undefined' ? null : takeRecoveryLink(window.location, window.history);
 
 const input = 'block w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary focus:border-transparent';
@@ -63,7 +63,7 @@ export const ForgotPassword = () => {
 export const ResetPassword = ({ recovery = fromLink }) => {
   const [link, setLink] = useState(() => recovery);
   const opening = useRef(null); // shared by StrictMode's double effect
-  const [state, setState] = useState(() => (link?.tokens ? { checking: true } : { error: link?.error || NO_LINK }));
+  const [state, setState] = useState(() => (link?.token ? { checking: true } : { error: link?.error || NO_LINK }));
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [message, setMessage] = useState('');
@@ -73,13 +73,14 @@ export const ResetPassword = ({ recovery = fromLink }) => {
 
   useEffect(() => {
     fromLink = null;
-    if (!link?.tokens) return undefined;
+    if (!link?.token) return undefined;
     let live = true;
-    opening.current = opening.current || openRecovery(link.tokens).catch(() => ({ error: LINK_UNCHECKED }));
+    opening.current = opening.current || openRecovery(link.token).catch(() => ({ error: LINK_UNCHECKED }));
     const opened = opening.current;
     opened.then((r) => live && setState(r));
     // The browser may keep this page in memory after moving to another one and restore it on Back.
     const leave = () => {
+      live = false; // a late answer must not bring the token back
       opening.current = null;
       setLink(null);
       setState({ error: NO_LINK });
@@ -88,8 +89,6 @@ export const ResetPassword = ({ recovery = fromLink }) => {
     return () => {
       live = false;
       window.removeEventListener('pagehide', leave);
-      // Removes the client's window listener, which would otherwise keep it and its session in memory.
-      opened.then((r) => r.client?.auth.stopAutoRefresh());
     };
   }, [link]);
 
@@ -98,7 +97,7 @@ export const ResetPassword = ({ recovery = fromLink }) => {
     setLoading(true);
     setMessage('');
     try {
-      const result = await setNewPassword(state.client, password, repeat);
+      const result = await setNewPassword(state.token, password, repeat);
       if (result.ok) {
         await logout(); // also drops any admin session stored in this browser
         toast[result.warning ? 'warn' : 'success'](result.message);
@@ -124,7 +123,7 @@ export const ResetPassword = ({ recovery = fromLink }) => {
           <Link to="/admin/forgot-password" className={link}>Ask for a new reset link</Link>
         </>
       )}
-      {state.client && (
+      {state.token && (
         <form onSubmit={submit} className="space-y-6">
           {message && <p role="alert" className="text-red-700">{message}</p>}
           <Field id="new-password" label={`New password (at least ${MIN_PASSWORD} characters)`} type="password" autoComplete="new-password" minLength={MIN_PASSWORD} value={password} onChange={(e) => setPassword(e.target.value)} />
