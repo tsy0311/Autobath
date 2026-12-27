@@ -7,14 +7,24 @@ const same = async (a, b) => {
   return x.reduce((d, v, i) => d | (v ^ y[i]), 0) === 0;
 };
 const reply = (status, message) => new Response(message, { status });
+// Supabase gives functions every secret key as one JSON object, by name. No fall-back to the legacy key.
+const secretKey = (json) => {
+  try {
+    const key = JSON.parse(json).default;
+    return typeof key === 'string' ? key : '';
+  } catch {
+    return '';
+  }
+};
 
 export async function handle(req, env, fetch = globalThis.fetch, log = console.log) {
   const secret = env.EMAIL_ALERT_SECRET;
   if (!secret || !(await same(req.headers.get('x-alert-secret') ?? '', secret))) return reply(401, 'unauthorised');
   if (req.method !== 'POST') return reply(405, 'method not allowed');
 
-  const needed = ['EMAIL_ALERT_TO', 'ADMIN_URL', 'RESEND_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'];
-  const missing = needed.filter((n) => !env[n]);
+  const needed = ['EMAIL_ALERT_TO', 'ADMIN_URL', 'RESEND_API_KEY', 'SUPABASE_URL', 'SUPABASE_SECRET_KEYS'];
+  const key = secretKey(env.SUPABASE_SECRET_KEYS);
+  const missing = needed.filter((n) => (n === 'SUPABASE_SECRET_KEYS' ? !key : !env[n]));
   if (missing.length) {
     log(`email alert not configured: ${missing.join(', ')}`);
     return reply(500, 'not configured');
@@ -27,8 +37,7 @@ export async function handle(req, env, fetch = globalThis.fetch, log = console.l
     const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${name}`, {
       method: 'POST',
       headers: {
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        apikey: key, // never also as a bearer token: a secret key is not a JWT
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ p_batch: batch }),

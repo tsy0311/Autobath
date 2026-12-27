@@ -12,7 +12,7 @@ const ENV = {
   ADMIN_URL: 'https://shop.example.test/admin/dev',
   RESEND_API_KEY: 'test-provider-key',
   SUPABASE_URL: 'https://db.example.test',
-  SUPABASE_SERVICE_ROLE_KEY: 'test-service-key',
+  SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'test-secret-key', other: 'test-other-key' }),
 };
 const CUSTOMER = ['Zed Customer', 'zed@example.test', '0123456789', 'private words'];
 const INQUIRY = 'insert into public.contact_messages (name, email, phone, message) values ($1, $2, $3, $4)';
@@ -31,6 +31,8 @@ async function setup({ db } = {}) {
   const fetch = async (url, init) => {
     const rpc = url.match(/\/rest\/v1\/rpc\/(\w+)$/);
     if (rpc) {
+      assert.equal(init.headers.apikey, 'test-secret-key');
+      assert.ok(!Object.keys(init.headers).some((h) => h.toLowerCase() === 'authorization'));
       const r = await as(db, 'service_role', `select public.${rpc[1]}($1) as v`, [JSON.parse(init.body).p_batch]);
       return Response.json(r.rows[0].v || null);
     }
@@ -220,12 +222,41 @@ test('only the database may call the function or reach the alert data', async ()
 
 test('the job is scheduled; rollback removes it and leaves inquiries and orders working', async () => {
   const s = await setup();
-  const { rows } = await s.db.query('select schedule, command from cron.job');
-  assert.deepEqual(rows, [{ schedule: '* * * * *', command: 'select public.send_email_alerts()' }]);
+  const { rows } = await s.db.query('select jobname, schedule from cron.job order by jobname');
+  assert.deepEqual(rows, [{ jobname: 'email-alerts-history-cleanup', schedule: '17 3 * * *' },
+    { jobname: 'send-email-alerts', schedule: '* * * * *' }]);
   await s.db.exec(ROLLBACK);
   await s.inquiry();
   await s.order();
   assert.equal(await s.count('cron.job'), 0);
   const { rows: [r] } = await s.db.query(`select to_regclass('public.email_alerts') as t`);
   assert.equal(r.t, null);
+});
+
+test('a missing or broken secret key is "not configured", with no fall-back and nothing printed', async () => {
+  const s = await setup();
+  const body = { batch: '00000000-0000-0000-0000-000000000000' };
+  for (const value of [undefined, '', 'sb_secret_bare', '{"default":"sb_secret_cut', '{"other":"sb_secret_other"}',
+    '{"default":""}', '{"default":7}', 'null']) {
+    const env = { ...ENV, SUPABASE_SECRET_KEYS: value, SUPABASE_SERVICE_ROLE_KEY: 'test-legacy-key' };
+    const res = await s.call(body, undefined, env);
+    assert.equal(res.status, 500, String(value));
+    assert.equal(await res.text(), 'not configured');
+  }
+  assert.deepEqual([...new Set(s.logs)], ['email alert not configured: SUPABASE_SECRET_KEYS']);
+});
+
+test('the daily cleanup deletes only the send job\'s own runs older than 7 days', async () => {
+  const s = await setup();
+  await s.db.exec(`select cron.schedule('someone-else', '0 0 * * *', 'select 1')`);
+  await s.db.exec(`insert into cron.job_run_details (jobid, status, start_time, end_time)
+    select j.jobid, a.label, now() - a.age, case when a.ended then now() - a.age end
+    from cron.job j cross join (values ('old', interval '8 days', true), ('old, never ended', interval '8 days', false),
+      ('new', interval '6 days', true)) a(label, age, ended)`);
+  const { rows: [job] } = await s.db.query(`select command from cron.job where jobname = 'email-alerts-history-cleanup'`);
+  await s.db.exec(job.command);
+  const { rows } = await s.db.query(`select j.jobname, count(*)::int as n from cron.job_run_details d
+    join cron.job j using (jobid) group by 1 order by 1`);
+  assert.deepEqual(rows, [{ jobname: 'email-alerts-history-cleanup', n: 3 }, { jobname: 'send-email-alerts', n: 1 },
+    { jobname: 'someone-else', n: 3 }]);
 });

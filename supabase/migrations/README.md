@@ -65,7 +65,11 @@ Rows that exist when the migration runs get no alert.
 - Pace: after 40 emails in 24 hours, at most one per 30 minutes, so no 24 hours holds more than 88
   (under 3,000 a month). One email covers up to 500 waiting rows. Nothing is dropped; during a flood a
   real alert can take about 30 minutes. Other mail sent by the same Resend account shares its quota.
-- `cron.job_run_details` gains about 1,440 rows a day. Delete old ones from time to time.
+- `cron.job_run_details` gains about 1,440 rows a day. A second job, `email-alerts-history-cleanup`,
+  runs daily at 03:17 UTC and deletes the send job's own runs older than 7 days, and no other job's.
+- The function reads the database with the project's secret key named `default` (from
+  `SUPABASE_SECRET_KEYS`, sent in the `apikey` header only). It does not use the legacy
+  `service_role` key. Without that key it answers `not configured` and sends nothing.
 
 Without a verified domain, Resend delivers from `onboarding@resend.dev` only to the Resend account
 owner's own address.
@@ -77,19 +81,27 @@ owner's own address.
 2. Generate a long random value (`openssl rand -hex 32`). It is the shared secret in steps 3 and 6.
 3. Set the edge function secrets (Dashboard, Edge Functions, Secrets): `RESEND_API_KEY`,
    `EMAIL_ALERT_TO` (the Resend account address), `EMAIL_ALERT_SECRET`, `ADMIN_URL` (the live
-   `https://.../admin/dev` address). Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+   `https://.../admin/dev` address). Supabase provides `SUPABASE_URL` and `SUPABASE_SECRET_KEYS`.
+   Check that the project has a secret key named `default`: Dashboard, Settings, API Keys, tab
+   "Publishable and secret API keys", lists it under secret keys (create the keys there if the project
+   has none; the legacy keys keep working). Also check that Edge Functions, Secrets lists
+   `SUPABASE_SECRET_KEYS`. Do not copy the key anywhere.
 4. Deploy: `supabase functions deploy email-alert --no-verify-jwt`. Always keep that flag.
 5. Enable the `pg_cron` and `pg_net` extensions (both required), then run the access check below.
 6. In Vault, create `email_alert_url` (`https://<project-ref>.supabase.co/functions/v1/email-alert`)
    and `email_alert_secret` (the value from step 2).
-7. Back up, then run `20261227140000_0006_email_alerts.sql` in the SQL editor and record it in the
-   migration history. Do not use a plain `supabase db push` without first checking that it would not
-   also apply 0005 or another pending file. This is the go-live moment: the job starts now.
+7. Back up, then run `20261227140000_0006_email_alerts.sql` in the SQL editor. This is the go-live
+   moment: the job starts now. Then record it in the migration history, from the repository root with
+   the CLI linked to the project (`supabase link --project-ref <project-ref>`):
+   `supabase migration repair --status applied 20261227140000 --remote`
+   (CLI 3.x: without `--remote` it repairs only the local database; it asks for confirmation.) This
+   only writes the history; it runs no SQL from the file. Do not use a plain `supabase db push`
+   without first checking that it would not also apply 0005 or another pending file.
 8. Run the access check again, send one test inquiry, check the inbox (and spam), then run the
    health query.
 
-To undo: run `supabase/rollbacks/20261227140000_0006_email_alerts.sql` (it also removes the job),
-then delete the function and the two Vault secrets.
+To undo: run `supabase/rollbacks/20261227140000_0006_email_alerts.sql` (it also removes both
+jobs), then delete the function and the two Vault secrets.
 
 ### Access check
 
@@ -112,7 +124,8 @@ where (n.nspname in ('net', 'vault', 'cron') or c.oid = to_regclass('public.emai
 
 ### Health query: unsent alerts and failed job runs
 
-No rows means healthy. A row under 5 minutes old can be normal. A wrong secret or a provider refusal
+No rows means healthy. A row under 5 minutes old can be normal. In a flood (more than 40 emails in 24
+hours) `waiting` rows can be about 30 minutes old and still be normal. A wrong secret or a provider refusal
 shows as `unsent`, not as a failed run: see the function's logs.
 
 ```sql
