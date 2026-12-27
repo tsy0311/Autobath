@@ -1,4 +1,4 @@
-// The legacy Express backend (backend/, Render service autobath-api) must not serve bookings to
+// The legacy Express backend (backend/) must not serve bookings to
 // visitors by email or id. Static checks: its dependencies are not installed in this harness.
 import test from 'node:test';
 import assert from 'node:assert/strict';

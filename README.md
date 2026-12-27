@@ -116,8 +116,8 @@ AutoBath/
    ```
 
 This will start:
-- Backend server on `https://autobath-backend.onrender.com`
-- Frontend server on `https://autobath-frontend-arbl.onrender.com`
+- Backend server on `http://localhost:5001`
+- Frontend server on `http://localhost:5173`
 
 ### 🖥️ Running on Other Devices
 
