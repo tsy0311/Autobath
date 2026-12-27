@@ -1,38 +1,14 @@
-## Local run (frontend + backend)
-
-Backend
-
-```
-cd backend
-PORT=3001 npm run dev
-```
-
-Frontend
-
-```
-cd frontend
-npm start
-```
-
-Configuration
-
-- Frontend uses `REACT_APP_API_URL` if set, otherwise falls back to `http://localhost:3001`.
-- You can also rely on the CRA `proxy` (already configured) so relative `/api` calls go to the backend.
-
 # AUTOBATH Website
 
-A modern, full-stack website for AUTOBATH car detailing services built with React frontend and Node.js backend.
+A modern, full-stack website for AUTOBATH car detailing services built with a React frontend and Supabase.
 
 ## 🚗 Features
 
 - **Modern React Frontend** with responsive design
-- **Node.js/Express Backend** with RESTful API
-- **Email Service** for contact forms and order confirmations
 - **Shopping Cart** with persistent storage
 - **Product Management** with categories and inventory
-- **Order Management** with email confirmations
-- **SQLite Database** for data persistence
-- **Professional Email Templates** with HTML styling
+- **Order Management**
+- **Supabase** for data, sign-in and file storage
 
 ## 🛠️ Tech Stack
 
@@ -44,14 +20,8 @@ A modern, full-stack website for AUTOBATH car detailing services built with Reac
 - React Icons
 - CSS3 with custom properties
 
-### Backend
-- Node.js
-- Express.js
-- SQLite3 database
-- Nodemailer for email service
-- Helmet for security
-- CORS for cross-origin requests
-- Rate limiting
+### Data
+- Supabase (schema in `supabase/migrations/`)
 
 ## 📁 Project Structure
 
@@ -66,22 +36,16 @@ AutoBath/
 │   │   ├── services/       # API services
 │   │   └── styles/         # CSS files
 │   └── package.json
-├── backend/                 # Node.js backend
-│   ├── routes/             # API routes
-│   ├── services/           # Business logic
-│   ├── database/           # Database setup
-│   ├── config.js           # Configuration
-│   └── server.js           # Main server file
+├── supabase/                # Migrations and tests
 └── package.json            # Root package.json
 ```
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js (v18 or higher)
+- Node.js (v22.12 or higher)
 - npm or yarn
 - Git
-- Gmail account for email service (optional)
 
 ### Installation
 
@@ -91,96 +55,27 @@ AutoBath/
    cd carwash
    ```
 
-2. **Quick Setup (Automated):**
-   ```bash
-   # Windows
-   setup.bat
-   
-   # Mac/Linux
-   chmod +x setup.sh
-   ./setup.sh
-   ```
-
-3. **Manual Setup:**
+2. **Setup:**
    ```bash
    # Install all dependencies
    npm run install-all
-   
-   # Create environment files
-   # See SETUP_OTHER_DEVICE.md for detailed instructions
    ```
 
-4. **Start the development servers:**
+3. **Start the development server:**
    ```bash
    npm run dev
    ```
 
-This will start:
-- Backend server on `http://localhost:5001`
-- Frontend server on `http://localhost:5173`
-
-### 🖥️ Running on Other Devices
-
-For detailed instructions on setting up the project on any device, see:
-- **[SETUP_OTHER_DEVICE.md](SETUP_OTHER_DEVICE.md)** - Complete setup guide
-- **[QUICK_DEPLOY.md](QUICK_DEPLOY.md)** - Quick deployment guide
-- **[DEPLOYMENT.md](DEPLOYMENT.md)** - Full deployment documentation
-
-## 📧 Email Setup
-
-### Gmail Configuration
-1. Enable 2-Factor Authentication on your Gmail account
-2. Generate an App Password:
-   - Go to Google Account settings
-   - Security → 2-Step Verification → App passwords
-   - Generate password for "Mail"
-3. Update `backend/config.js` with your app password:
-   ```javascript
-   EMAIL: {
-     PASS: 'your_gmail_app_password_here'
-   }
-   ```
-
-## 🗄️ Database
-
-The application uses SQLite3 database with the following tables:
-- `products` - Product catalog
-- `orders` - Customer orders
-- `order_items` - Order line items
-- `contact_messages` - Contact form submissions
-
-Database is automatically initialized with sample products on first run.
-
-## 🔧 Configuration
-
-### Environment Variables
-Create a `.env` file in the backend directory:
-```env
-PORT=5000
-NODE_ENV=development
-EMAIL_HOST=smtp.gmail.com
-EMAIL_PORT=587
-EMAIL_USER=autobath36@gmail.com
-EMAIL_PASS=your_app_password_here
-DB_PATH=./database.sqlite
-FRONTEND_URL=http://localhost:3000
-```
+This starts the frontend on `http://localhost:5173`.
 
 ## 📱 Features Overview
 
 ### Frontend Features
 - **Responsive Design** - Works on all devices
 - **Shopping Cart** - Add/remove products, quantity management
-- **Contact Form** - Send inquiries with email notifications
+- **Contact Form** - Send inquiries, saved to the database (no email is sent)
 - **Product Catalog** - Browse products by category
-- **Order Checkout** - Complete order process with email confirmation
-
-### Backend Features
-- **RESTful API** - Clean API endpoints
-- **Email Service** - Professional HTML email templates
-- **Database Management** - SQLite with automatic migrations
-- **Security** - Helmet, CORS, rate limiting
-- **Error Handling** - Comprehensive error management
+- **Order Checkout** - Place an order with a payment receipt, saved to the database (no email is sent)
 
 ## 🎨 Customization
 
@@ -188,11 +83,6 @@ FRONTEND_URL=http://localhost:3000
 - CSS custom properties in `frontend/src/index.css`
 - Component-specific styles in individual CSS files
 - Responsive design with mobile-first approach
-
-### Email Templates
-- Professional HTML templates in `backend/services/emailService.js`
-- Customizable templates for different email types
-- Branded styling with AUTOBATH colors
 
 ## 🚀 Deployment
 
@@ -203,15 +93,7 @@ npm run build
 ```
 Deploy the `build` folder to your hosting service.
 
-### Backend (Node.js)
-```bash
-cd backend
-npm start
-```
-Deploy to services like Heroku, DigitalOcean, or AWS.
-
 ### Production Considerations
-- Set `NODE_ENV=production`
 - Use environment variables for sensitive data
 - Set up proper database backups
 - Configure HTTPS

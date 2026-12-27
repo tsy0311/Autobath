@@ -3,4 +3,4 @@ Allow: /
 Disallow: /admin
 Disallow: /cart
 Disallow: /quick-booking/
-Sitemap: https://autobath.co/sitemap.xml
+Sitemap: https://autobath.vercel.app/sitemap.xml

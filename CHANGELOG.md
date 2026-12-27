@@ -1,5 +1,8 @@
 # Changelog - AUTOBATH Website
 
+## 2026-12-27
+- Removed the unused Express backend (`backend/`). Backend commands in older entries below no longer apply.
+
 ## 2025-10-11 - Major Updates ✅
 
 ### Issues Fixed
