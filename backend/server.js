@@ -192,7 +192,7 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Root health check for platform probes (e.g., Render default /health)
+// Root health check for platform probes (default /health)
 app.get('/health', (req, res) => {
   res.json({ 
     status: 'OK', 
